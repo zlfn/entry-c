@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <signal.h>
 #include <string.h>
 #include <ctype.h>
 #include <errno.h>
@@ -117,7 +118,84 @@ _Noreturn void _Exit(int status) {
     __exit(status);
 }
 
+/* at_quick_exit functions; the table is allocated on first use */
+void (**__quick_fn)(void);
+int __quick_n;
+
+int at_quick_exit(void (*f)(void)) {
+    if (!__quick_fn)
+        __quick_fn = malloc(32 * sizeof *__quick_fn);
+    if (!__quick_fn || __quick_n >= 32)
+        return -1;
+    __quick_fn[__quick_n++] = f;
+    return 0;
+}
+
+_Noreturn void quick_exit(int status) {
+    while (__quick_n > 0)
+        __quick_fn[--__quick_n]();
+    __exit(status);
+}
+
+void *aligned_alloc(size_t alignment, size_t size) {
+    return malloc(size);
+}
+
+/* There is no command processor. */
+int system(const char *command) {
+    return command ? -1 : 0;
+}
+
+/* The only locale is "C": every character is one multibyte character. */
+int mblen(const char *s, size_t n) {
+    if (!s)
+        return 0;
+    if (n == 0)
+        return -1;
+    return *s != 0;
+}
+
+int mbtowc(wchar_t *pwc, const char *s, size_t n) {
+    if (!s)
+        return 0;
+    if (n == 0)
+        return -1;
+    if (pwc)
+        *pwc = *s;
+    return *s != 0;
+}
+
+int wctomb(char *s, wchar_t wc) {
+    if (!s)
+        return 0;
+    *s = wc;
+    return 1;
+}
+
+size_t mbstowcs(wchar_t *dst, const char *src, size_t n) {
+    size_t i;
+    for (i = 0; !dst || i < n; i++) {
+        if (dst)
+            dst[i] = src[i];
+        if (!src[i])
+            return i;
+    }
+    return n;
+}
+
+size_t wcstombs(char *dst, const wchar_t *src, size_t n) {
+    size_t i;
+    for (i = 0; !dst || i < n; i++) {
+        if (dst)
+            dst[i] = src[i];
+        if (!src[i])
+            return i;
+    }
+    return n;
+}
+
 _Noreturn void abort(void) {
+    raise(SIGABRT);
     __exit(134);
 }
 
@@ -161,6 +239,15 @@ imaxdiv_t imaxdiv(intmax_t a, intmax_t b) {
 
 intmax_t strtoimax(const char *s, char **end, int base) { return strtoll(s, end, base); }
 uintmax_t strtoumax(const char *s, char **end, int base) { return strtoull(s, end, base); }
+
+/* A char and a wchar_t both take one cell, so a wide string reads as a narrow one. */
+intmax_t wcstoimax(const wchar_t *s, wchar_t **end, int base) {
+    return strtoll((const char *)s, (char **)end, base);
+}
+
+uintmax_t wcstoumax(const wchar_t *s, wchar_t **end, int base) {
+    return strtoull((const char *)s, (char **)end, base);
+}
 
 /* Digits of an integer in base (0: by prefix); *neg gets the sign, *over 1 on overflow of unsigned long long. */
 unsigned long long __strtoint(const char *s, char **end, int base, int *neg, int *over) {

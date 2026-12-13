@@ -395,7 +395,8 @@ DSL은 파이썬 문법의 일부를 그대로 쓰는 언어입니다. 모듈 �
 | `malloc`, `free` | 블록 앞 한 워드에 크기를 두고, 빈 블록은 주소 순서로 이은 목록에서 처음 맞는 것을 나눠 씁니다. 목록에 맞는 블록이 없으면 `__sbrk`(`SBRK`)로 힙을 늘립니다. `free`는 이웃한 빈 블록과 합칩니다 |
 | `putchar` | `__sys_putc`(`PUTC`)로 쓰고 `c & 255`를 돌려줍니다 |
 | `getchar` | `ungetc`로 되돌린 글자가 있으면 그것을, 아니면 `__sys_getc`(`GETC`)를 돌려줍니다 |
-| `exit` | `atexit`로 등록한 함수를 거꾸로 부른 뒤 `__exit`(`EXIT`). `abort`는 종료 코드 134로 끝냅니다 |
+| `exit` | `atexit`로 등록한 함수를 거꾸로 부른 뒤 `__exit`(`EXIT`). `abort`는 `raise(SIGABRT)`를 부르고, 핸들러가 돌아오면 종료 코드 134로 끝냅니다 |
+| `signal`, `raise` | 신호는 `raise`로만 일어납니다. 핸들러 표는 처음 `signal`을 부를 때 `malloc`으로 잡고, 기본 동작은 종료 코드 `128 + 신호 번호`로 끝내는 것입니다 |
 | `rand`, `srand` | glibc의 `random()`과 같은 덧셈 피드백 생성기입니다. `RAND_MAX`는 2147483647이고, 같은 시드에서 gcc와 같은 수열을 냅니다 |
 | `qsort` | 힙 정렬 |
 | `strtod` | 유효 숫자 19자리까지를 `unsigned long long`으로 모아 부동소수점으로 바꾼 뒤 10을 지수만큼 곱합니다. 엔트리의 계산은 10진으로 정확하게 한 뒤 반올림하므로, 유효 숫자가 15자리 이하면 결과가 가장 가까운 double입니다. 16진 부동소수점과 `inf`, `infinity`도 읽습니다 |
@@ -443,10 +444,6 @@ DSL은 파이썬 문법의 일부를 그대로 쓰는 언어입니다. 모듈 �
 
 ### 호스트 라이브러리
 
-호스트 환경의 헤더 중 `assert.h`, `ctype.h`, `errno.h`, `inttypes.h`, `math.h`, `stdio.h`, `stdlib.h`, `string.h`, `uchar.h`가 있고, `setjmp.h`, `signal.h`, `time.h`, `locale.h`, `wchar.h`, `wctype.h`, `fenv.h`, `tgmath.h`는 없습니다. 있는 헤더에서 빠진 것은 다음과 같습니다.
+호스트 환경의 헤더 중 `assert.h`, `ctype.h`, `errno.h`, `fenv.h`, `inttypes.h`, `locale.h`, `math.h`, `signal.h`, `stdio.h`, `stdlib.h`, `string.h`, `tgmath.h`, `uchar.h`가 있고, `setjmp.h`, `time.h`, `wchar.h`, `wctype.h`는 없습니다. 있는 헤더에서 빠진 것은 다음과 같습니다.
 
-- `stdio.h`: `tmpfile`, `tmpnam`, `freopen`, `setbuf`, `setvbuf`, `fgetpos`, `fseek`, `fsetpos`, `ftell`, `rewind`는 없습니다.
-- `stdlib.h`: `system`, `aligned_alloc`, `quick_exit`, `at_quick_exit`과 멀티바이트 문자(multibyte character) 함수(`mblen`, `mbtowc`, `wctomb`, `mbstowcs`, `wcstombs`)는 없습니다.
-- `math.h`: `acosh`, `asinh`, `atanh`, `erf`, `erfc`, `lgamma`, `tgamma`, `ilogb`, `logb`, `scalbn`, `scalbln`, `lrint`, `llrint`, `remquo`, `nan`, `nextafter`, `nexttoward`, `fma`는 없습니다.
-- `inttypes.h`: `wcstoimax`, `wcstoumax`는 없습니다.
-- `uchar.h`: 타입만 있고 변환 함수(`mbrtoc16`, `c16rtomb`, `mbrtoc32`, `c32rtomb`)는 없습니다.
+- `math.h`: `erf`, `erfc`, `lgamma`, `tgamma`, `nextafter`, `nexttoward`, `fma`와 해당하는 함수의 `f`, `l` 함수는 없고, `tgmath.h`에도 이 함수들의 매크로는 없습니다.

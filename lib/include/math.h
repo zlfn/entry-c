@@ -36,6 +36,8 @@ typedef double double_t;
 #define islessequal(x, y) ((x) <= (y))
 #define islessgreater(x, y) ((x) != (y))
 #define isunordered(x, y) ((void)(x), (void)(y), 0)
+#define FP_ILOGB0 (-2147483647 - 1)
+#define FP_ILOGBNAN (-2147483647 - 1)
 double fabs(double x);
 double floor(double x);
 double ceil(double x);
@@ -151,3 +153,36 @@ float tanhf(float x);
 long double tanhl(long double x);
 long lroundf(float x);
 long long llroundf(float x);
+double scalbn(double x, int n);
+double scalbln(double x, long n);
+int ilogb(double x);
+double logb(double x);
+long lrint(double x);
+long long llrint(double x);
+double asinh(double x);
+double acosh(double x);
+double atanh(double x);
+double remquo(double x, double y, int *quo);
+double nan(const char *tag);
+float scalbnf(float x, int n);
+float scalblnf(float x, long n);
+int ilogbf(float x);
+float logbf(float x);
+long lrintf(float x);
+long long llrintf(float x);
+float asinhf(float x);
+float acoshf(float x);
+float atanhf(float x);
+float remquof(float x, float y, int *quo);
+float nanf(const char *tag);
+long double scalbnl(long double x, int n);
+long double scalblnl(long double x, long n);
+int ilogbl(long double x);
+long double logbl(long double x);
+long lrintl(long double x);
+long long llrintl(long double x);
+long double asinhl(long double x);
+long double acoshl(long double x);
+long double atanhl(long double x);
+long double remquol(long double x, long double y, int *quo);
+long double nanl(const char *tag);

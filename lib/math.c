@@ -436,6 +436,98 @@ double cbrt(double x) {
     return x < 0 ? -g : g;
 }
 
+double scalbn(double x, int n) {
+    return ldexp(x, n);
+}
+
+double scalbln(double x, long n) {
+    return ldexp(x, n);
+}
+
+int ilogb(double x) {
+    int e;
+    if (x == 0) {
+        errno = EDOM;
+        return FP_ILOGB0;
+    }
+    if (x > 1.7976931348623157e308 || x < -1.7976931348623157e308) {
+        errno = EDOM;
+        return 2147483647;
+    }
+    frexp(x, &e);
+    return e - 1;
+}
+
+double logb(double x) {
+    int e;
+    if (x == 0) {
+        errno = ERANGE;
+        return -__inf();
+    }
+    if (x > 1.7976931348623157e308 || x < -1.7976931348623157e308)
+        return __inf();
+    frexp(x, &e);
+    return e - 1;
+}
+
+long lrint(double x) {
+    return (long)rint(x);
+}
+
+long long llrint(double x) {
+    return (long long)rint(x);
+}
+
+double asinh(double x) {
+    double a = fabs(x), r;
+    if (a > 1e8)
+        r = log(a) + 0.6931471805599453;
+    else
+        r = log1p(a + a * a / (1 + sqrt(1 + a * a)));
+    return x < 0 ? -r : r;
+}
+
+double acosh(double x) {
+    double t;
+    if (x < 1) {
+        errno = EDOM;
+        return 0;
+    }
+    if (x > 1e8)
+        return log(x) + 0.6931471805599453;
+    t = x - 1;
+    return log1p(t + sqrt(2 * t + t * t));
+}
+
+double atanh(double x) {
+    double a = fabs(x), r;
+    if (a > 1) {
+        errno = EDOM;
+        return 0;
+    }
+    if (a == 1) {
+        errno = ERANGE;
+        return x > 0 ? __inf() : -__inf();
+    }
+    r = 0.5 * log1p(2 * a / (1 - a));
+    return x < 0 ? -r : r;
+}
+
+/* The quotient's low 31 bits, with the sign of x / y */
+double remquo(double x, double y, int *quo) {
+    double r = remainder(x, y);
+    int n = 0;
+    if (y != 0)
+        n = (int)fmod(fabs(rint((x - r) / y)), 2147483648.0);
+    *quo = (x < 0) != (y < 0) ? -n : n;
+    return r;
+}
+
+/* There is no NaN: the nan functions return zero. */
+double nan(const char *tag) {
+    return 0;
+}
+
 /* float and long double versions */
 
 float fabsf(float x) {
@@ -740,4 +832,92 @@ long lroundf(float x) {
 
 long long llroundf(float x) {
     return llround(x);
+}
+
+float scalbnf(float x, int n) {
+    return scalbn(x, n);
+}
+
+float scalblnf(float x, long n) {
+    return scalbln(x, n);
+}
+
+int ilogbf(float x) {
+    return ilogb(x);
+}
+
+float logbf(float x) {
+    return logb(x);
+}
+
+long lrintf(float x) {
+    return lrint(x);
+}
+
+long long llrintf(float x) {
+    return llrint(x);
+}
+
+float asinhf(float x) {
+    return asinh(x);
+}
+
+float acoshf(float x) {
+    return acosh(x);
+}
+
+float atanhf(float x) {
+    return atanh(x);
+}
+
+float remquof(float x, float y, int *quo) {
+    return remquo(x, y, quo);
+}
+
+float nanf(const char *tag) {
+    return nan(tag);
+}
+
+long double scalbnl(long double x, int n) {
+    return scalbn(x, n);
+}
+
+long double scalblnl(long double x, long n) {
+    return scalbln(x, n);
+}
+
+int ilogbl(long double x) {
+    return ilogb(x);
+}
+
+long double logbl(long double x) {
+    return logb(x);
+}
+
+long lrintl(long double x) {
+    return lrint(x);
+}
+
+long long llrintl(long double x) {
+    return llrint(x);
+}
+
+long double asinhl(long double x) {
+    return asinh(x);
+}
+
+long double acoshl(long double x) {
+    return acosh(x);
+}
+
+long double atanhl(long double x) {
+    return atanh(x);
+}
+
+long double remquol(long double x, long double y, int *quo) {
+    return remquo(x, y, quo);
+}
+
+long double nanl(const char *tag) {
+    return nan(tag);
 }

@@ -699,6 +699,72 @@ int rename(const char *from, const char *to) {
     return -1;
 }
 
+FILE *tmpfile(void) {
+    return NULL;
+}
+
+/* "tmp1" to "tmp25"; the internal buffer is allocated on first use */
+char *tmpnam(char *s) {
+    static char *own;
+    static int count;
+    int i = 3, n;
+    if (count >= TMP_MAX)
+        return NULL;
+    if (!s) {
+        if (!own)
+            own = malloc(L_tmpnam);
+        if (!own)
+            return NULL;
+        s = own;
+    }
+    n = ++count;
+    s[0] = 't';
+    s[1] = 'm';
+    s[2] = 'p';
+    if (n >= 10)
+        s[i++] = '0' + n / 10;
+    s[i++] = '0' + n % 10;
+    s[i] = 0;
+    return s;
+}
+
+FILE *freopen(const char *name, const char *mode, FILE *stream) {
+    return NULL;
+}
+
+void setbuf(FILE *stream, char *buf) {
+}
+
+int setvbuf(FILE *stream, char *buf, int mode, size_t size) {
+    return mode == _IOFBF || mode == _IOLBF || mode == _IONBF ? 0 : -1;
+}
+
+/* The streams can't be positioned: these fail with errno 29 (ESPIPE). */
+int fgetpos(FILE *stream, fpos_t *pos) {
+    errno = 29;
+    return -1;
+}
+
+int fsetpos(FILE *stream, const fpos_t *pos) {
+    errno = 29;
+    return -1;
+}
+
+int fseek(FILE *stream, long offset, int whence) {
+    errno = 29;
+    return -1;
+}
+
+long ftell(FILE *stream) {
+    errno = 29;
+    return -1;
+}
+
+void rewind(FILE *stream) {
+    fseek(stream, 0, SEEK_SET);
+    clearerr(stream);
+}
+
 _Noreturn void __assert_fail(const char *expr, const char *file, int line, const char *func) {
     printf("%s:%d: %s: Assertion `%s' failed.\n", file, line, func, expr);
     abort();

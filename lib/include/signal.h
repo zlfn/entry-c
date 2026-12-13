@@ -1,0 +1,13 @@
+typedef int sig_atomic_t;
+typedef void (*__sighandler_t)(int);
+#define SIG_DFL ((void (*)(int))0)
+#define SIG_ERR ((void (*)(int))-1)
+#define SIG_IGN ((void (*)(int))1)
+#define SIGINT 2
+#define SIGILL 4
+#define SIGABRT 6
+#define SIGFPE 8
+#define SIGSEGV 11
+#define SIGTERM 15
+__sighandler_t signal(int sig, __sighandler_t func);
+int raise(int sig);

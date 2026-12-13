@@ -4,7 +4,7 @@
 #define FILENAME_MAX 64
 #define FOPEN_MAX 3
 #define L_tmpnam 16
-#define TMP_MAX 0
+#define TMP_MAX 25
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
@@ -53,3 +53,13 @@ FILE *fopen(const char *name, const char *mode);
 int fclose(FILE *stream);
 int remove(const char *name);
 int rename(const char *from, const char *to);
+FILE *tmpfile(void);
+char *tmpnam(char *s);
+FILE *freopen(const char *name, const char *mode, FILE *stream);
+void setbuf(FILE *stream, char *buf);
+int setvbuf(FILE *stream, char *buf, int mode, size_t size);
+int fgetpos(FILE *stream, fpos_t *pos);
+int fsetpos(FILE *stream, const fpos_t *pos);
+int fseek(FILE *stream, long offset, int whence);
+long ftell(FILE *stream);
+void rewind(FILE *stream);
