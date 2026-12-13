@@ -151,21 +151,22 @@ int __digits(double x) {
     return e;
 }
 
-/* Rounds __dg to k significant digits (ties to even); returns 1 if a new leading digit appeared. */
-int __dround(int k) {
-    int i, up = 0;
+/* Rounds the base b digits in __dg to k significant digits (ties to even); returns 1 if a new leading
+   digit appeared. */
+int __dround(int k, int b) {
+    int i, up = 0, h = b / 2;
     if (k >= 17)
         return 0;
     if (k >= 0) {
-        up = __dg[k] > 5 || (__dg[k] == 5 && k > 0 && __dg[k - 1] % 2);
+        up = __dg[k] > h || (__dg[k] == h && k > 0 && __dg[k - 1] % 2);
         for (i = k + 1; i < 17; i++)
-            if (__dg[k] == 5 && __dg[i])
+            if (__dg[k] == h && __dg[i])
                 up = 1;
     }
     for (i = k < 0 ? 0 : k; i < 17; i++)
         __dg[i] = 0;
     if (up) {
-        for (i = k - 1; i >= 0 && __dg[i] == 9; i--)
+        for (i = k - 1; i >= 0 && __dg[i] == b - 1; i--)
             __dg[i] = 0;
         if (i < 0) {
             __dg[0] = 1;
@@ -176,32 +177,78 @@ int __dround(int k) {
     return 0;
 }
 
-int __fdig(int i) {
-    return '0' + (i >= 0 && i < 17 ? __dg[i] : 0);
+/* Hexadecimal digits of x >= 0 into __dg: the leading digit (1, or 0 for zero and subnormals), then 13
+   fraction digits; returns the binary exponent. */
+int __hexdigits(double x) {
+    int e = -1022, i;
+    unsigned hi, lo;
+    double f;
+    for (i = 0; i < 17; i++)
+        __dg[i] = 0;
+    if (x == 0)
+        return 0;
+    if (x < 2.2250738585072014e-308) {
+        /* a multiple of 2^-1074: scale by 2^1074 with exact powers of two and round */
+        for (i = 0; i < 20; i++)
+            x *= 4503599627370496.0;
+        f = x * 17179869184.0 + 0.5;
+    } else {
+        e = 0;
+        while (x >= 2) {
+            x *= 0.5;
+            e++;
+        }
+        while (x < 1) {
+            x *= 2;
+            e--;
+        }
+        __dg[0] = 1;
+        /* the 52 fraction bits as an integer */
+        f = x * 4503599627370496.0 - 4503599627370496.0;
+    }
+    hi = (unsigned)(f / 268435456);
+    lo = (unsigned)(f - hi * 268435456.0);
+    for (i = 13; i >= 7; i--) {
+        __dg[i] = lo % 16;
+        lo /= 16;
+    }
+    for (i = 6; i >= 1; i--) {
+        __dg[i] = hi % 16;
+        hi /= 16;
+    }
+    return e;
 }
 
-/* Prints the digits in the style 'f' or 'e' with p fraction digits. */
+/* Digit i of __dg as a character, in base 16 when it is above 9. */
+int __fdig(int i, int upper) {
+    int d = i >= 0 && i < 17 ? __dg[i] : 0;
+    return d < 10 ? '0' + d : (upper ? 'A' : 'a') + d - 10;
+}
+
+/* Prints the digits in the style 'f', 'e' or 'a' with p fraction digits. */
 void __femit(int style, int e, int p, int dot, int upper) {
-    int i, ex = e < 0 ? -e : e;
+    char buf[8];
+    int i, n;
     if (style == 'f') {
         for (i = e > 0 ? e : 0; i >= -p; i--) {
-            __out(__fdig(e - i));
+            __out(__fdig(e - i, upper));
             if (i == 0 && dot)
                 __out('.');
         }
         return;
     }
     for (i = 0; i <= p; i++) {
-        __out(__fdig(i));
+        __out(__fdig(i, upper));
         if (i == 0 && dot)
             __out('.');
     }
-    __out(upper ? 'E' : 'e');
+    __out((style == 'a' ? 'p' : 'e') - (upper ? 32 : 0));
     __out(e < 0 ? '-' : '+');
-    if (ex >= 100)
-        __out('0' + ex / 100);
-    __out('0' + ex / 10 % 10);
-    __out('0' + ex % 10);
+    n = __sdigits(e, buf);
+    if (style == 'e' && n < 2)
+        __out('0');
+    while (n > 0)
+        __out(buf[--n]);
 }
 
 int __vformat(const char *format, va_list ap) {
@@ -299,7 +346,7 @@ int __vformat(const char *format, va_list ap) {
                 count += __pad(' ', width - len);
             continue;
         }
-        if (c == 'f' || c == 'F' || c == 'e' || c == 'E' || c == 'g' || c == 'G') {
+        if (c == 'f' || c == 'F' || c == 'e' || c == 'E' || c == 'g' || c == 'G' || c == 'a' || c == 'A') {
             double x = va_arg(ap, double);
             int upper = c < 'a', style = c | 32, e, dot, finite = 1;
             if (x < 0) {
@@ -309,17 +356,27 @@ int __vformat(const char *format, va_list ap) {
                 prefix = "+";
             else if (space)
                 prefix = " ";
-            if (prec < 0)
+            if (prec < 0 && style != 'a')
                 prec = 6;
             if (x > 1.7976931348623157e308) {
                 finite = 0;
                 n = 3;
+            } else if (style == 'a') {
+                e = __hexdigits(x);
+                if (prec < 0)
+                    for (prec = 13; prec > 0 && __dg[prec] == 0; prec--)
+                        ;
+                else
+                    __dround(prec + 1, 16);
+                dot = prec > 0 || alt;
+                v = __sdigits(e, buf);
+                n = 3 + dot + prec + v;
             } else {
                 e = __digits(x);
                 if (style == 'g') {
                     if (prec == 0)
                         prec = 1;
-                    e += __dround(prec);
+                    e += __dround(prec, 10);
                     if (e < -4 || e >= prec) {
                         style = 'e';
                         prec--;
@@ -336,7 +393,7 @@ int __vformat(const char *format, va_list ap) {
                             prec = v > 0 ? v : 0;
                     }
                 } else {
-                    e += __dround(style == 'f' ? e + 1 + prec : prec + 1);
+                    e += __dround(style == 'f' ? e + 1 + prec : prec + 1, 10);
                 }
                 dot = prec > 0 || alt;
                 if (style == 'f')
@@ -347,11 +404,17 @@ int __vformat(const char *format, va_list ap) {
             plen = 0;
             while (prefix[plen])
                 plen++;
+            if (style == 'a' && finite)
+                plen += 2;
             len = plen + n;
             if (!left && !(zero && finite))
                 count += __pad(' ', width - len);
             while (*prefix)
                 __out(*prefix++);
+            if (style == 'a' && finite) {
+                __out('0');
+                __out(upper ? 'X' : 'x');
+            }
             if (zero && !left && finite)
                 count += __pad('0', width - len);
             if (finite)

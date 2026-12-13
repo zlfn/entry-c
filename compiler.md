@@ -409,49 +409,44 @@ DSL은 파이썬 문법의 일부를 그대로 쓰는 언어입니다. 모듈 �
 
 `%f`, `%e`, `%g`는 먼저 `__digits()`로 값의 유효 숫자 17자리를 `__dg`에 뽑습니다. 지수 `e`는 `10^e ≤ x`인 가장 큰 `e`이고, `p = 10^(e-8)`일 때 `a = trunc(x / p)`가 앞 9자리, `(x - a × p) / 10^(e-16)`을 반올림한 값이 뒤 8자리입니다. 엔트리의 빼기는 10진으로 정확하므로 `x - a × p`에서 자리가 사라지지 않습니다. 그다음 `__dround()`가 필요한 자리 수에서 반올림(0.5는 짝수로)하고, `__femit()`이 자리를 바로 출력합니다. 그래서 값의 크기나 정밀도에 상관없이 버퍼가 필요 없습니다.
 
+`%a`는 `__hexdigits()`가 값을 [1, 2)로 맞춘 뒤 2^52를 곱해 가수를 정수로 만들고, 그 정수에서 16진 13자리를 `__dg`에 뽑습니다. 정확한 2의 거듭제곱을 곱하는 계산은 엔트리에서도 결과가 정확하기 때문입니다. 비정규 수는 2^1074를 곱해 2^-1074의 배수로 반올림하고 `0x0.…p-1022` 형식으로 씁니다. 반올림은 `%e`와 같은 `__dround()`를 16진으로 쓰고, 출력도 `__femit()`이 합니다.
+
 ## 지원하는 C
 
-컴파일러는 [ISO/IEC 9899:2011(C11)](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf)의 독립 실행 구현(freestanding implementation)이고, 호스트 환경의 라이브러리도 일부 갖추고 있습니다. 표준과 다른 점은 다음과 같습니다.
+컴파일러는 [ISO/IEC 9899:2011(C11)](https://www.open-std.org/jtc1/sc22/wg14/www/docs/n1570.pdf)의 독립 실행 구현(freestanding implementation)이고, 호스트 환경(hosted environment)의 라이브러리도 일부 갖추고 있습니다. 표준과 다른 점은 다음과 같습니다.
 
 ### 실행 환경
 
 - 소스 파일 하나가 프로그램 전체입니다. `#include`는 `lib/include`의 헤더만 엽니다.
 - 엔트리 리스트는 5000개까지 들어가므로, 연결한 라이브러리까지 합친 코드는 5000 명령, 메모리(전역 변수, 스택, 힙)는 5000칸이 한계입니다. 코드나 전역 변수가 넘치면 컴파일 오류이고, 실행 중 스택이 넘치면 [트랩](isa.md#트랩)입니다.
-- 선택 기능인 가변 길이 배열, 복소수, 원자적 타입, 스레드는 없습니다(`__STDC_NO_VLA__`, `__STDC_NO_COMPLEX__`, `__STDC_NO_ATOMICS__`, `__STDC_NO_THREADS__`).
+- 조건부 기능인 가변 길이 배열(variable length array), 복소수 타입(complex type), 원자적 타입(atomic type), 스레드(thread)는 없습니다(`__STDC_NO_VLA__`, `__STDC_NO_COMPLEX__`, `__STDC_NO_ATOMICS__`, `__STDC_NO_THREADS__`).
 
 ### 표준을 따르지 않는 점
 
-**객체 표현(6.2.6.1).** 표준은 모든 객체를 `unsigned char` 배열로 읽으면 그 객체의 바이트 표현이 나온다고 정합니다. 이 구현은 메모리 한 칸에 값을 수학적 값 그대로 두고(`long long`은 두 칸), `char`도 한 칸이라 `CHAR_BIT`가 32입니다. 그래서 바이트 표현이 없습니다. `double`을 `unsigned char *`로 읽으면 0부터 `UCHAR_MAX` 사이의 정수가 아니라 저장된 실수 값이 나오고, 공용체나 포인터 변환으로 다른 타입처럼 읽어도 비트 패턴이 아니라 저장된 값을 읽습니다. 엔트리에는 비트 연산 블록이 없어 값을 바이트로 나누고 다시 합치는 계산이 매우 비싸기 때문입니다. 타입별 표현은 [abi.md](abi.md#타입)에 있습니다.
+**객체 표현(object representation, 6.2.6.1).** 표준은 모든 객체를 `unsigned char` 배열로 읽으면 그 객체의 바이트 표현이 나온다고 규정합니다. 이 구현은 메모리 한 칸에 값을 수학적 값 그대로 두고(`long long`은 두 칸), `char`도 한 칸이라 `CHAR_BIT`가 32입니다. 그래서 바이트 표현이 없습니다. `double`을 `unsigned char *`로 읽으면 0부터 `UCHAR_MAX` 사이의 정수가 아니라 저장된 실수 값이 나오고, 공용체나 포인터 변환으로 다른 타입처럼 읽어도 비트 패턴이 아니라 저장된 값을 읽습니다. 엔트리에는 비트 연산 블록이 없어 값을 바이트로 나누고 다시 합치는 계산이 매우 비싸기 때문입니다. 타입별 표현은 [abi.md](abi.md#타입)에 있습니다.
 
-**텍스트 스트림(7.21.2).** 표준은 출력 가능한 글자, 탭, 줄바꿈만으로 된 줄을 쓰고 다시 읽으면 같은 데이터가 나온다고 정합니다. 이 구현의 출력은 ASCII 32~126과 줄바꿈만 내보내며, 탭을 포함한 그 밖의 글자는 버립니다. 입력에서도 ASCII 32\~126 밖의 글자는 `?`가 됩니다. 엔트리에는 글자 코드를 다루는 블록이 없어, VM이 ASCII 32\~126을 이어 붙인 문자열에서 글자의 위치로 코드를 바꾸기 때문입니다.
+**텍스트 스트림(text stream, 7.21.2).** 표준은 출력 가능한 글자, 탭, 줄바꿈만으로 된 줄을 쓰고 다시 읽으면 같은 데이터가 나온다고 규정합니다. 이 구현의 출력은 ASCII 32~126과 줄바꿈만 내보내며, 탭을 포함한 그 밖의 글자는 버립니다. 입력에서도 ASCII 32\~126 밖의 글자는 `?`가 됩니다. 엔트리에는 글자 코드를 다루는 블록이 없어, VM이 ASCII 32\~126을 이어 붙인 문자열에서 글자의 위치로 코드를 바꾸기 때문입니다.
 
-**번역 한계(5.2.4.1).** 코드와 메모리의 5000칸 한계와 별개로, 컴파일러 안의 표가 표준의 최소 한계보다 작습니다. 동시에 정의할 수 있는 매크로는 500개(표준은 4095개)이고, 확장 중인 매크로 호출의 인자는 모두 합쳐 256개까지입니다. 이 표들도 엔트리 리스트라서, 크게 잡으면 작품이 그만큼 커집니다.
+**번역 한계(translation limits, 5.2.4.1).** 코드와 메모리의 5000칸 한계와 별개로, 컴파일러 안의 표가 표준의 최소 한계보다 작습니다. 동시에 정의할 수 있는 매크로는 500개(표준은 4095개)이고, 확장 중인 매크로 호출의 인자는 모두 합쳐 256개까지입니다.
 
-### 구현이 정하는 동작
+### 구현 정의 동작
 
-다음은 표준이 구현에 맡긴 부분으로, 흔한 구현(gcc, x86)과 결과가 다를 수 있습니다.
+다음은 표준이 구현 정의 동작(implementation-defined behavior)으로 둔 부분으로, 흔한 구현(gcc, x86)과 결과가 다를 수 있습니다.
 
-- `float`, `double`, `long double`은 모두 같은 표현이고, 계산은 IEEE 754가 아니라 [isa.md](isa.md#값)의 규칙(10진으로 정확히 계산한 뒤 반올림)을 따릅니다. 그래서 `0.1 + 0.2 == 0.3`이 참이고, `FLT_DIG`와 `LDBL_DIG`도 15입니다. 부록 F(IEEE 754)는 따르지 않으며 `__STDC_IEC_559__`는 정의하지 않습니다. 계산에 쓰인 NaN과 -0은 0이 됩니다.
-- `CHAR_BIT`가 32이므로 폭이 정확히 8, 16비트인 `int8_t`, `int16_t` 같은 타입은 없습니다. `unsigned char`와 `unsigned short`는 정수 승격에서 `unsigned int`가 됩니다. 문자열의 한 요소는 코드 포인트 하나입니다.
+- `float`, `double`, `long double`은 모두 같은 표현이고, 계산은 IEEE 754가 아니라 [isa.md](isa.md#값)의 규칙(10진으로 정확히 계산한 뒤 반올림)을 따릅니다. 그래서 `0.1 + 0.2 == 0.3`이 참이고, `FLT_DIG`와 `LDBL_DIG`도 15입니다. 부록 F(IEEE 754)는 따르지 않으며 `__STDC_IEC_559__`는 정의하지 않습니다. 계산에 쓰인 NaN과 -0은 0이 됩니다. 비정규 수는 계산 결과와 `printf`의 `%a` 출력에서 마지막 자리가 틀릴 수 있습니다.
+- `CHAR_BIT`가 32이므로 폭이 정확히 8, 16비트인 `int8_t`, `int16_t` 같은 타입은 없습니다. `unsigned char`와 `unsigned short`는 정수 승격(integer promotion)에서 `unsigned int`가 됩니다. 문자열의 한 요소는 코드 포인트 하나입니다.
 - `char`는 부호 있는 타입이고, 열거형은 `int`와 호환됩니다.
-- 함수의 인자는 왼쪽부터 계산합니다.
 - 식별자에 `$`를 쓸 수 있습니다.
 - `main`의 `argc`는 1이고 `argv`는 `{"", NULL}`입니다.
 
+함수 인자를 계산하는 순서는 미지정 동작(unspecified behavior)이며, 이 구현은 왼쪽부터 계산합니다.
+
 ### 호스트 라이브러리
 
-호스트 라이브러리 헤더 중 `stdio.h`, `stdlib.h`, `string.h`, `ctype.h`, `math.h`, `assert.h`, `errno.h`, `inttypes.h`, `uchar.h`가 있습니다. `setjmp.h`, `signal.h`, `time.h`, `locale.h`, `wchar.h`, `wctype.h`, `fenv.h`, `tgmath.h`는 없습니다. locale은 언제나 `"C"`입니다.
+호스트 환경의 헤더 중 `assert.h`, `ctype.h`, `errno.h`, `inttypes.h`, `math.h`, `stdio.h`, `stdlib.h`, `string.h`, `uchar.h`가 있고, `setjmp.h`, `signal.h`, `time.h`, `locale.h`, `wchar.h`, `wctype.h`, `fenv.h`, `tgmath.h`는 없습니다. 있는 헤더에서 빠진 것은 다음과 같습니다.
 
-**입출력(`stdio.h`).** 장치는 IDE의 출력 창 하나입니다. `stdout`과 `stderr`는 모두 출력 창에 쓰고, 쓴 순서대로 보입니다. 출력은 버퍼 없이 바로 나가므로 `fflush`는 아무 일도 하지 않으며, `setbuf`와 `setvbuf`는 없습니다. `stdin`은 프로그램이 입력을 기다릴 때 출력 창에서 입력받는 줄로, Enter를 누르면 한 줄이 들어가고 Ctrl+D를 누르면 입력이 끝납니다([ide.md](ide.md#메인-스크립트)). `ungetc`는 `stdin`에 글자 하나만 되돌립니다.
-
-파일은 없습니다. `fopen`은 언제나 `NULL`, `remove`와 `rename`은 언제나 -1이고, `fclose`는 아무 일도 하지 않습니다. 쓰기 함수(`fputc`, `fputs`, `fprintf`, `fwrite` 등)는 스트림 인자와 상관없이 출력 창에 쓰고, 읽기 함수는 `stdin`이 아닌 스트림에서 곧바로 `EOF`를 돌려줍니다. `ferror`는 언제나 0입니다. `tmpfile`, `tmpnam`, `freopen`, `fgetpos`, `fseek`, `fsetpos`, `ftell`, `rewind`는 없습니다.
-
-`printf` 계열은 `%a`, `%A`를 지원하지 않습니다. `scanf` 계열은 `0x`나 `1e+`처럼 숫자가 완성되지 않은 입력을 변환 실패로 처리합니다.
-
-**일반 유틸리티(`stdlib.h`).** `malloc`은 빈 블록 목록에서 처음 맞는 블록을 나눠 쓰고, 목록에 맞는 블록이 없으면 `SBRK`로 힙을 늘립니다. `free`한 블록은 이웃한 빈 블록과 합쳐 목록에 남으며 VM에 돌려주지 않습니다. `rand`는 glibc의 `random()`과 같은 수열을 냅니다. `abort`는 시그널 없이 종료 코드 134로 끝냅니다. `getenv`는 언제나 `NULL`입니다. `system`, `aligned_alloc`, `quick_exit`, `at_quick_exit`과 멀티바이트 문자 함수(`mblen`, `mbtowc`, `wctomb`, `mbstowcs`, `wcstombs`)는 없습니다.
-
-**문자열과 문자 분류(`string.h`, `ctype.h`).** locale이 `"C"`뿐이므로 `strcoll`은 `strcmp`와 같고, `strxfrm`은 문자열을 그대로 복사합니다. `strerror`는 `EDOM`, `ERANGE`, `EILSEQ`에 대해서만 glibc와 같은 메시지를 돌려줍니다. `ctype.h`의 함수는 ASCII 글자만 분류합니다.
-
-**수학(`math.h`).** 계산은 위의 10진 부동소수점 규칙을 따르며, 결과는 glibc와 마지막 자리가 다를 수 있습니다. NaN이 없으므로 `isnan`은 언제나 0이고, 정의역 오류는 NaN 대신 0이나 -∞를 돌려주며 `errno`를 `EDOM`으로 둡니다. `math_errhandling`은 `MATH_ERRNO`입니다. `f`, `l`이 붙은 함수는 `double` 함수를 부르는 래퍼입니다. `acosh`, `asinh`, `atanh`, `erf`, `erfc`, `lgamma`, `tgamma`, `ilogb`, `logb`, `scalbn`, `scalbln`, `lrint`, `llrint`, `remquo`, `nan`, `nextafter`, `nexttoward`, `fma`와 `isgreater` 같은 비교 매크로는 없습니다.
-
-**그 밖의 헤더.** `assert`가 실패하면 glibc와 같은 형식의 메시지를 출력 창에 쓰고 `abort`합니다. `errno.h`의 `EDOM`, `ERANGE`, `EILSEQ`는 glibc와 같은 값(33, 34, 84)입니다. `inttypes.h`에는 `wcstoimax`, `wcstoumax`가 없고, `uchar.h`에는 타입만 있고 변환 함수(`mbrtoc16` 등)는 없습니다.
+- `stdio.h`: `tmpfile`, `tmpnam`, `freopen`, `setbuf`, `setvbuf`, `fgetpos`, `fseek`, `fsetpos`, `ftell`, `rewind`는 없습니다.
+- `stdlib.h`: `system`, `aligned_alloc`, `quick_exit`, `at_quick_exit`과 멀티바이트 문자(multibyte character) 함수(`mblen`, `mbtowc`, `wctomb`, `mbstowcs`, `wcstombs`)는 없습니다.
+- `math.h`: `acosh`, `asinh`, `atanh`, `erf`, `erfc`, `lgamma`, `tgamma`, `ilogb`, `logb`, `scalbn`, `scalbln`, `lrint`, `llrint`, `remquo`, `nan`, `nextafter`, `nexttoward`, `fma`는 없습니다.
+- `inttypes.h`: `wcstoimax`, `wcstoumax`는 없습니다.
+- `uchar.h`: 타입만 있고 변환 함수(`mbrtoc16`, `c16rtomb`, `mbrtoc32`, `c32rtomb`)는 없습니다.

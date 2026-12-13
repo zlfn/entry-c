@@ -30,6 +30,12 @@ typedef double double_t;
 #define isnormal(x) ((x) != 0 && isfinite(x))
 #define signbit(x) ((x) < 0)
 #define fpclassify(x) ((x) == 0 ? FP_ZERO : isinf(x) ? FP_INFINITE : FP_NORMAL)
+#define isgreater(x, y) ((x) > (y))
+#define isgreaterequal(x, y) ((x) >= (y))
+#define isless(x, y) ((x) < (y))
+#define islessequal(x, y) ((x) <= (y))
+#define islessgreater(x, y) ((x) != (y))
+#define isunordered(x, y) ((void)(x), (void)(y), 0)
 double fabs(double x);
 double floor(double x);
 double ceil(double x);
