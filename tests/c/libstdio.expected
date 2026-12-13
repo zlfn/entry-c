@@ -1,0 +1,18 @@
+42-ab- 3.14|ff 14
+truncat 14 5
+5 12 abc 3.5 31 -7
+3 [key] [value] [rest]
+1 12345678901234
+0 -1 2 10 20 5
+2 x 5
+read 2: 3 + 4 = 7
+read 2: hello 2.500
+after: 10
+line: second line here
+peek Z got 0 3
+ end 0 0
+fputs
+fprintf 7
+!
+fwrite
+done

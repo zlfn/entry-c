@@ -1,0 +1,157 @@
+<!doctype html>
+<!--
+    Entry VM test page, served by tools/run_tests.mjs at /vmtest/index.html.
+    Everything else is served from a built entryjs checkout. The library list is the one
+    entryjs uses for its own browser tests (test/browser/textcoding/index.html).
+
+    window.vmRun(name, timeoutMs, inputs) loads /vmtest/build/<name>.json, runs it (typing the lines of
+    inputs when it waits for input) and resolves to the result.
+    ?type=workspace shows the block editor (default: invisible). ?webgl=1 draws the stage with WebGL.
+    Project contract: variables status (1 running, 2 finished), exit_code, elapsed; list output.
+-->
+<html lang="ko">
+    <head>
+        <meta charset="utf-8" />
+        <title>Entry VM test</title>
+        <link href="/ext/playentry.org/lib/entry-tool/dist/entry-tool.css" rel="stylesheet" />
+        <link href="/dist/entry.min.css" rel="stylesheet" />
+        <link href="/ext/entry-cdn.pstatic.net/uploads/fonts/nanumgothiccoding_2023.css" rel="stylesheet" />
+        <link href="/ext/entry-cdn.pstatic.net/uploads/fonts/nanum_gothic.css" rel="stylesheet" />
+    </head>
+    <body>
+        <script src="/extern/lang/ko.js"></script>
+        <script src="/node_modules/lodash/lodash.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/js/react18/react.production.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/js/react18/react-dom.production.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/PreloadJS/lib/preloadjs-0.6.0.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/EaselJS/lib/easeljs-0.8.0.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/SoundJS/lib/soundjs-0.6.0.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/jquery/jquery.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/jquery-ui/jquery-ui.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/velocity/velocity.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/codemirror/lib/codemirror.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/codemirror/addon/hint/show-hint.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/codemirror/addon/lint/lint.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/codemirror/addon/selection/active-line.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/codemirror/mode/javascript/javascript.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/codemirror/addon/hint/javascript-hint.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/js/ws/jshint.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/fuzzy/lib/fuzzy.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/js/ws/python.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/socket.io-client/socket.io.js"></script>
+        <script src="/extern/util/filbert.js"></script>
+        <script src="/extern/util/CanvasInput.js"></script>
+        <script src="/extern/util/ndgmr.Collision.js"></script>
+        <script src="/extern/util/handle.js"></script>
+        <script src="/extern/util/bignumber.min.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/components-webfontloader/webfontloader.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/entry-lms/dist/assets/app.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/entry-tool/dist/entry-tool.js"></script>
+        <script>
+            // ?prod=1 uses the Entry build that playentry.org serves.
+            var prod = new URLSearchParams(location.search).get('prod') === '1';
+            document.write('<script src="' + (prod ? '/ext/entry-cdn.pstatic.net/lib/entry-js/extern/util/static.js'
+                : '/extern/util/static.js') + '"><\/script>');
+        </script>
+        <script src="/ext/entry-cdn.pstatic.net/lib/entry-paint/dist/static/js/entry-paint.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/external/sound/sound-editor.js"></script>
+        <script src="/ext/entry-cdn.pstatic.net/module/legacy-video/index.js"></script>
+        <script>
+            // ?bundle=entry.js loads the unminified bundle for readable stack traces.
+            var bundle = new URLSearchParams(location.search).get('bundle') || 'entry.min.js';
+            document.write('<script src="' + (prod ? '/ext/playentry.org/lib/entry-js/dist/entry.min.js'
+                : '/dist/' + bundle) + '"><\/script>');
+        </script>
+        <div id="workspace" style="width: 100%; height: 900px"></div>
+        <script>
+            (() => {
+                const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+                const idle = () => new Promise((r) => requestIdleCallback(r, { timeout: 5000 }));
+                const findVar = (name) => Entry.variableContainer.variables_.find((v) => v.name_ === name);
+                const findList = (name) => Entry.variableContainer.lists_.find((v) => v.name_ === name);
+                const valueOf = (name) => findVar(name)?.getValue();
+                const errors = [];
+                const RUNNING = 8, KEY_ENTER = 1013, KEY_EOF = 3100;  // vm slot and keys of tools/build_entryc.py
+                window.addEventListener('error', (e) => errors.push(String(e.message)));
+
+                async function loadProject(path) {
+                    const project = await (await fetch(path)).json();
+                    if (Entry.engine.state !== 'stop') await Entry.engine.toggleStop();
+                    Entry.clearProject();
+                    await Entry.loadProject(project);
+                }
+
+                // While the program waits for input, type the next line and Enter, or Ctrl+D when none is left.
+                function answer(inputs) {
+                    const waiting = Number(findList('vm')?.getArray()[RUNNING - 1]?.data) === 2;
+                    const keys = findList('in_keys');
+                    if (!waiting || !keys || keys.getArray().length) return;
+                    if (!inputs.length) return keys.appendValue(KEY_EOF);
+                    for (const ch of inputs.shift()) {
+                        if (ch >= ' ' && ch <= '~') keys.appendValue(ch.charCodeAt(0));
+                    }
+                    keys.appendValue(KEY_ENTER);
+                }
+
+                async function run(name, timeoutMs, inputs) {
+                    await loadProject(`/vmtest/build/${name}.json?t=${Date.now()}`);
+                    await idle();
+                    Entry.isTurbo = false;
+                    errors.length = 0;
+                    const t0 = performance.now();
+                    Entry.engine.toggleRun();
+                    while (performance.now() - t0 < timeoutMs) {
+                        await sleep(5);
+                        answer(inputs);
+                        if (Number(valueOf('status')) === 2 || Entry.engine.state === 'stop') break;
+                    }
+                    return {
+                        finished: Number(valueOf('status')) === 2,
+                        exit: Number(valueOf('exit_code') ?? 0),
+                        elapsed: Number(valueOf('elapsed') ?? 0),
+                        wallMs: Math.round(performance.now() - t0),
+                        out: findList('output').getArray().map((x) => String(x.data)),
+                        errors: errors.slice(0, 5),
+                    };
+                }
+
+                const loaded = new Promise((resolve) =>
+                    document.readyState === 'complete' ? resolve() : addEventListener('load', resolve, { once: true })
+                );
+
+                window.vmStage = 'waiting for document';
+                window.vmReady = loaded.then(async () => {
+                    window.vmStage = 'waiting for the entryjs bundle';
+                    while (typeof Entry.init !== 'function') await sleep(20);
+                    window.vmStage = 'loading fonts';
+                    await Promise.race([Promise.all([document.fonts.load('16px "Nanum Gothic Coding"'),
+                        document.fonts.load('16px "Nanum Gothic"', '가a')]), sleep(10000)]);
+                    window.vmStage = 'initializing Entry';
+                    Entry.creationChangedEvent = new Entry.Event(window);
+                    Entry.init(document.getElementById('workspace'), {
+                        libDir: '',
+                        entryDir: '',
+                        type: new URLSearchParams(location.search).get('type') || 'invisible',
+                        textCodingEnable: true,
+                        useWebGL: new URLSearchParams(location.search).get('webgl') === '1',
+                    });
+                    window.vmStage = 'loading the default project';
+                    Entry.loadProject();
+                    while (!Entry.isLoadProject) await sleep(20);
+                    if (!Entry.engine.ticker) Entry.engine.start();
+                    window.vmStage = 'ready';
+                    return true;
+                });
+
+                window.vmRun = async (name, timeoutMs = 600000, inputs = []) => {
+                    await window.vmReady;
+                    try {
+                        return await run(name, timeoutMs, [...inputs]);
+                    } catch (e) {
+                        return { error: String((e && e.stack) || e) };
+                    }
+                };
+            })();
+        </script>
+    </body>
+</html>
