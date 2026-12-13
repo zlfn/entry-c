@@ -88,7 +88,7 @@ F_OPS = {43: OPCODE["FADD"], 45: OPCODE["FSUB"], 42: OPCODE["FMUL"], 47: OPCODE[
 OP_ADD, OP_ADDI, OP_MULI, OP_DIVI, OP_XORI, OP_SEQI = (
     OPCODE["ADD"], OPCODE["ADDI"], OPCODE["MULI"], OPCODE["DIVI"], OPCODE["XORI"], OPCODE["SEQI"])
 OP_BEQI, OP_BNEI = OPCODE["BEQI"], OPCODE["BNEI"]
-SYS_EXIT, SYS_PUTC, SYS_GETC, SYS_MALLOC = 0, 1, 2, 4
+SYS_EXIT, SYS_PUTC, SYS_GETC, SYS_SBRK = 0, 1, 2, 3
 STUB_LEN = 2                 # CALL main, 0 / SYS EXIT, 0
 # registers an instruction uses, by opcode: 1 A, 2 B, 4 C, 8 A + 1 (CALL link), 16 A + 2 (SYS argument)
 # preprocessor
@@ -7802,7 +7802,7 @@ def compile():
     s = add_global("__sys_getc", G_SYSCALL, SYS_GETC, f)
     p = pointer_to(TY_VOID)
     f = function_returning(p, 1)
-    s = add_global("__sbrk", G_SYSCALL, SYS_MALLOC, f)
+    s = add_global("__sbrk", G_SYSCALL, SYS_SBRK, f)
     nlines = length(source)
     lno = 0
     ln = 0

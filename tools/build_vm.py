@@ -222,9 +222,7 @@ def syscall(name, funcs, r):
     if name == "GETC":
         return [if_else(and_(cmp(strlen(io(INBUF)), "=", 0), cmp(io(EOF), "=", 0)), [set_vm(RUNNING, 2)],
                         [funcs["get_char"].call(vm(ARGP)), r.next])]
-    if name == "PUTI": return [funcs["put_int"].call(arg), r.next]
-    if name == "MALLOC": return [funcs["malloc"].call(vm(ARGP)), r.next]
-    if name == "FREE": return [r.next]
+    if name == "SBRK": return [funcs["sbrk"].call(vm(ARGP)), r.next]
     raise KeyError(name)
 
 
@@ -300,9 +298,6 @@ def define_functions(p):
         set_vm(RUNNING, 0),
     ])]
 
-    f = funcs["put_int"] = p.define_function("put_int", ["x"])
-    f.body = [set_io(LINE, concat(io(LINE), f.arg("x")))]
-
     # get_char(addr): mem[addr] = next input character, or -1 when the input has ended.
     f = funcs["get_char"] = p.define_function("get_char", ["addr"])
     addr = f.arg("addr")
@@ -321,8 +316,8 @@ def define_functions(p):
                          [set_io(INBUF, substr(buf, 2, strlen(buf)))])]),
     ]
 
-    # malloc(addr): carve n = mem[addr] words off the heap top and store the address in mem[addr].
-    f = funcs["malloc"] = p.define_function("malloc", ["addr"])
+    # sbrk(addr): move the heap boundary down by n = mem[addr] words and store the new boundary in mem[addr].
+    f = funcs["sbrk"] = p.define_function("sbrk", ["addr"])
     addr = f.arg("addr")
     n = item("mem", addr)
     f.body = [if_else(or_(cmp(n, "<", 0), cmp(sub(hp, n), "<=", addr)),

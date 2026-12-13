@@ -23,6 +23,26 @@ SIGNED = [0, 1, -1, 7, -7, 3, -3, INT_MAX, INT_MIN, 123456789, -987654321, 65536
 UNSIGNED = [0, 1, 7, 3, 2 ** 32 - 1, 2 ** 31, 2 ** 31 - 1, 3000000000, 65536, 123456789]
 SHIFTS = [0, 1, 5, 16, 31]
 CODE_LIMIT = 4700
+PRINT_INT = """; print_int(x): a word (signed or unsigned) in decimal
+print_int:
+        BGEI r0, 0, pi_go
+        LI   r3, 45         ; '-'
+        SYS  PUTC, 1
+pi_go:  MV   r2, r0
+        CALL pi_dig, 0
+        RET  r0
+; pi_dig(n): the digits of |n|; DIV and REM truncate, so no negation of n is needed
+pi_dig: DIVI r1, r0, 10
+        REMI r2, r0, 10
+        BEQI r1, 0, pd_last
+        MV   r5, r1
+        CALL pi_dig, 3
+pd_last: BGEI r2, 0, pd_put
+        MULI r2, r2, -1
+pd_put: ADDI r4, r2, 48
+        SYS  PUTC, 2
+        RET  r0
+"""
 
 
 def in_int(x):
@@ -83,7 +103,7 @@ def units():
                         code += [f"LI r1, {a}", f"LI r2, {b}", f"{op} r4, r1, r2"]
                     else:
                         code += [f"LI r1, {a}", f"{op}I r4, r1, {b}"]
-                    code += ["SYS PUTI, 2", "LI r4, 32", "SYS PUTC, 2"]
+                    code += ["CALL print_int, 2", "LI r4, 32", "SYS PUTC, 2"]
                     values.append(str(want))
             code += ["LI r4, 10", "SYS PUTC, 2"]
             yield code, " ".join(values)
@@ -99,7 +119,7 @@ def units():
                         code += [f"LI r2, {b}", f"B{cond} r1, r2, T{label}"]
                     else:
                         code += [f"B{cond}I r1, {b}, T{label}"]
-                    code += ["LI r4, 0", f"J E{label}", f"T{label}: LI r4, 1", f"E{label}: SYS PUTI, 2"]
+                    code += ["LI r4, 0", f"J E{label}", f"T{label}: LI r4, 1", f"E{label}: CALL print_int, 2"]
                     digits.append(str(int(f(a, b))))
             code += ["LI r4, 10", "SYS PUTC, 2"]
             yield code, "".join(digits)
@@ -129,7 +149,8 @@ def main():
     failed = 0
     programs = split_programs()
     for i, program in enumerate(programs, 1):
-        source = ".text\nmain:\n" + "\n".join(line for code, _ in program for line in code) + "\nLI r0, 0\nRET r0\n"
+        source = (".text\nmain:\n" + "\n".join(line for code, _ in program for line in code) + "\nLI r0, 0\nRET r0\n"
+                  + PRINT_INT)
         expected = [exp for _, exp in program]
         base = os.path.join(out_dir, f"alu_{i}")
         with open(base + ".s", "w") as f:

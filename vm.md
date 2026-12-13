@@ -26,9 +26,8 @@ VM은 entry-c 작품([compiler.md](compiler.md#작품-구성))의 일부이며, 
 | `chunk` | 실행 중이면 `step`을 16번 호출 |
 | `run_32` … `run_4096` | 바로 아래 함수(`chunk`, `run_32`, …)를 두 번 호출 |
 | `put_char(c)` | 글자 하나를 출력 줄 버퍼에 붙이고, 10이면 줄을 `output`에 추가 |
-| `put_int(x)` | 정수를 십진수로 출력 줄 버퍼에 붙임 |
 | `get_char(addr)` | 입력 버퍼의 첫 글자를 `mem[addr]`에 쓰고 버퍼에서 뺌. 버퍼가 비었으면 -1 |
-| `malloc(addr)` | `mem[addr]` 워드를 할당하고 주소를 `mem[addr]`에 씀 |
+| `sbrk(addr)` | `hp`를 `mem[addr]`칸 내리고 새 `hp`를 `mem[addr]`에 씀 |
 | `flush_line` | 출력 줄 버퍼에 남은 글자를 `output`에 추가 |
 | `trap(kind, value)` | 실행 중이면 `flush_line` 뒤 `trap_text[kind]`와 `value`를 `output`에 추가하고, `vm[11] = kind`, 종료 코드 -1, 실행 끝 |
 
@@ -105,10 +104,8 @@ vm의 1 번째 항목을 (vm[1] + 1) (으)로 바꾸기
 | `EXIT` | `vm[9] = 인자`, `vm[8] = 0` |
 | `PUTC` | `put_char(인자)` |
 | `GETC` | 입력 버퍼가 비었고 입력이 끝나지 않았으면 `vm[8] = 2`(입력 대기)로 두고 `pc`는 그대로, 아니면 `get_char(vm[7])` |
-| `PUTI` | `put_int(인자)` |
-| `MALLOC` | `malloc(vm[7])` |
-| `FREE` | 아무 일도 하지 않음 |
+| `SBRK` | `sbrk(vm[7])` |
 
 입력 대기 중에는 `chunk`가 명령을 실행하지 않습니다. IDE가 입력받은 줄을 입력 버퍼에 넣고 `vm[8]`을 1로 되돌리면, 멈췄던 `GETC`가 다시 실행됩니다. `get_char`에서 줄바꿈인지는 `"\n"`에서의 `글자 위치`로, 그 밖의 글자는 ASCII 문자열에서의 위치로 판정하며, 문자열에 없는 글자는 `?`(63)가 됩니다.
 
-`malloc`은 `hp`를 `n`만큼 내리고 새 `hp`를 돌려줍니다. `hp - n`이 인자 주소 이하이면 0을 돌려줍니다.
+`sbrk`는 `hp`를 `n`만큼 내리고 새 `hp`를 돌려줍니다. `hp - n`이 인자 주소 이하이면 0을 돌려줍니다.

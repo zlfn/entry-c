@@ -1,4 +1,4 @@
-; Calling convention: varargs, address of locals, globals, function pointers, malloc, recursion
+; Calling convention: varargs, address of locals, globals, function pointers, sbrk, recursion
 .data
 counter: .word 0
 fptrs:   .word square, cube
@@ -38,8 +38,8 @@ f_rec:  ADDI r3, r0, -1
         MUL  r0, r0, r3
         RET  r0
 ; print(x): integer followed by a space
-print:  MV   r2, r0
-        SYS  PUTI, 0
+print:  MV   r3, r0
+        CALL print_int, 1
         LI   r2, 32
         SYS  PUTC, 0
         RET  r0
@@ -74,6 +74,7 @@ main:   ; sum(4, 10, 20, 30, 40) -> 100
         CALLR r11, 12
         MV   r4, r14
         CALL print, 2
+        LI   r10, fptrs     ; print's frame starts at r4 and may have used r10
         LW   r11, r10, 1
         LI   r14, 3
         CALLR r11, 12
@@ -83,9 +84,9 @@ main:   ; sum(4, 10, 20, 30, 40) -> 100
         LI   r4, 10
         CALL fact, 2
         CALL print, 2
-        ; p = malloc(3); p[0..2] = 5, 6, 7; sum -> 18
+        ; p = sbrk(3); p[0..2] = 5, 6, 7; sum -> 18
         LI   r4, 3
-        SYS  MALLOC, 2
+        SYS  SBRK, 2
         MV   r6, r4
         LI   r7, 5
         SW   r7, r6, 0
@@ -100,4 +101,23 @@ main:   ; sum(4, 10, 20, 30, 40) -> 100
         ADD  r4, r8, r9
         CALL print, 2
         LI   r0, 0
+        RET  r0
+; print_int(x): a word (signed or unsigned) in decimal
+print_int:
+        BGEI r0, 0, pi_go
+        LI   r3, 45         ; '-'
+        SYS  PUTC, 1
+pi_go:  MV   r2, r0
+        CALL pi_dig, 0
+        RET  r0
+; pi_dig(n): the digits of |n|; DIV and REM truncate, so no negation of n is needed
+pi_dig: DIVI r1, r0, 10
+        REMI r2, r0, 10
+        BEQI r1, 0, pd_last
+        MV   r5, r1
+        CALL pi_dig, 3
+pd_last: BGEI r2, 0, pd_put
+        MULI r2, r2, -1
+pd_put: ADDI r4, r2, 48
+        SYS  PUTC, 2
         RET  r0

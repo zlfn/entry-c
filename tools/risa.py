@@ -65,7 +65,7 @@ COND = {
     "LT": lambda a, b: a < b, "LE": lambda a, b: a <= b,
     "GT": lambda a, b: a > b, "GE": lambda a, b: a >= b,
 }
-SYSCALLS = ["EXIT", "PUTC", "GETC", "PUTI", "MALLOC", "FREE"]
+SYSCALLS = ["EXIT", "PUTC", "GETC", "SBRK"]
 
 # mnemonic -> format
 FORMAT = {}
@@ -387,17 +387,13 @@ def run(prog, mem_size=5000, max_steps=10 ** 8, inputs=(), strict=False, echo=Fa
                 else:
                     c, inbuf = inbuf[0], inbuf[1:]
                     setR(arg, 10 if c == "\n" else (ASCII.index(c) + 32 if c in ASCII else 63))
-            elif name == "PUTI":
-                line += str(R(arg))
-            elif name == "MALLOC":
+            elif name == "SBRK":
                 n = R(arg)
                 if n < 0 or hp - n <= bp + A + 2:
                     setR(arg, 0)
                 else:
                     hp -= n
                     setR(arg, hp)
-            elif name == "FREE":
-                pass
         else:
             raise VMError(f"unimplemented instruction {mnem}")
         pc = nxt
