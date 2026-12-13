@@ -2,6 +2,9 @@
 #define HUGE_VALF ((float)HUGE_VAL)
 #define HUGE_VALL ((long double)HUGE_VAL)
 #define INFINITY HUGE_VALF
+#define MATH_ERRNO 1
+#define MATH_ERREXCEPT 2
+#define math_errhandling MATH_ERRNO
 #define FP_INFINITE 1
 #define FP_NAN 0
 #define FP_NORMAL 4
