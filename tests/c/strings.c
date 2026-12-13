@@ -1,4 +1,5 @@
 /* string literals, char arrays and string functions written in C */
+#include <stdio.h>
 char greeting[] = "Hello";
 char *names[] = {"alpha", "beta", "gamma"};
 

@@ -18,14 +18,19 @@ void __out(int c) {
             __out_buf[__out_len] = c;
         __out_len++;
     } else {
-        putchar(c);
+        __sys_putc(c);
     }
+}
+
+int putchar(int c) {
+    __sys_putc(c);
+    return c & 255;
 }
 
 int puts(const char *s) {
     while (*s)
-        putchar(*s++);
-    putchar('\n');
+        __sys_putc(*s++);
+    __sys_putc('\n');
     return 0;
 }
 
@@ -503,8 +508,7 @@ int sprintf(char *s, const char *format, ...) {
 }
 
 int fputc(int c, FILE *stream) {
-    putchar(c);
-    return c & 255;
+    return putchar(c);
 }
 
 int putc(int c, FILE *stream) {
@@ -513,7 +517,7 @@ int putc(int c, FILE *stream) {
 
 int fputs(const char *s, FILE *stream) {
     while (*s)
-        putchar(*s++);
+        __sys_putc(*s++);
     return 0;
 }
 
@@ -521,7 +525,7 @@ size_t fwrite(const void *ptr, size_t size, size_t n, FILE *stream) {
     const char *p = ptr;
     size_t i, total = size * n;
     for (i = 0; i < total; i++)
-        putchar(p[i]);
+        __sys_putc(p[i]);
     return size ? n : 0;
 }
 

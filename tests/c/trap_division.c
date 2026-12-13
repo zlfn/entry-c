@@ -1,3 +1,4 @@
+#include <stdio.h>
 int main(void) {
     int zero = 0;
     putchar('a');

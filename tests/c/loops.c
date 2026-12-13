@@ -1,4 +1,5 @@
 /* nested loops, early return, recursion depth */
+#include <stdio.h>
 int count = 0;
 
 void print_int(int n) {

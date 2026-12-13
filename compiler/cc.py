@@ -48,6 +48,9 @@ NAME_WIDTH = 65       # "|" + name padded to 64 characters; names keep 63 signif
 TK_INT, TK_CHAR, TK_VOID, TK_PTR, TK_ARRAY, TK_FUNC, TK_UINT, TK_STRUCT, TK_UNION, TK_BOOL, TK_DOUBLE = range(1, 12)
 TK_LLONG, TK_ULLONG = 12, 13
 TY_INT, TY_CHAR, TY_VOID, TY_UINT, TY_BOOL, TY_DOUBLE, TY_LLONG, TY_ULLONG = 1, 2, 3, 4, 5, 6, 7, 8
+# distinct types sharing the kind (and so the code) of int, char, unsigned or double
+TY_SHORT, TY_LONG, TY_SCHAR, TY_UCHAR, TY_USHORT, TY_ULONG, TY_FLOAT, TY_LDOUBLE = 9, 10, 11, 12, 13, 14, 15, 16
+TY_ENUM = -1                 # specifiers(): an enum specifier, int once read
 TWO32 = 4294967296
 INT_MAX = 2147483647
 TYPE_LIMIT = 4000
@@ -55,7 +58,8 @@ VARIADIC = 1000       # added to the parameter count of a variadic function type
 # expression descriptor kinds
 E_CONST, E_LOCAL, E_TEMP, E_GLOBAL, E_CMP, E_VOID, E_DEREF, E_FRAME, E_REG, E_FUNC, E_PAIR, E_BITF = range(1, 13)
 # global symbol kinds
-G_VAR, G_FUNC, G_SYSCALL, G_TYPEDEF, G_CONST, G_TAG, G_LAZY = 1, 2, 3, 4, 5, 6, 7   # G_LAZY: header prototype not read yet
+G_VAR, G_FUNC, G_SYSCALL, G_TYPEDEF, G_CONST, G_TAG, G_LAZY, G_EXTARR = 1, 2, 3, 4, 5, 6, 7, 8
+# G_LAZY: header prototype not read yet; G_EXTARR: array of unknown size, its address in the cell at the value
 # local symbol kinds (local_reg holds the register, the constant's value or the global symbol)
 L_VAR, L_TYPEDEF, L_CONST, L_GLOBAL, L_TAG = 0, 1, 2, 3, 4
 # storage classes
@@ -92,7 +96,7 @@ IN_SOURCE, IN_HEADER, IN_MACRO = 0, 1, 2   # kinds of input
 INPUT_LIMIT = 64          # nested #include and macro expansions
 MACRO_LIMIT = 500
 ARG_LIMIT = 256           # macro arguments of all the calls being expanded
-PARAM_WIDTH = 32          # "|" + macro parameter name padded to 31 characters
+PARAM_WIDTH = 65          # "|" + macro parameter name padded to 64 characters
 DIRECTIVES = "|include|define|undef|if|ifdef|ifndef|elif|else|endif|error|pragma|line|"
 D_INCLUDE, D_DEFINE, D_UNDEF, D_IF, D_IFDEF, D_IFNDEF, D_ELIF, D_ELSE, D_ENDIF, D_ERROR, D_PRAGMA, D_LINE = (
     DIRECTIVES.index("|" + d + "|") + 1
@@ -136,6 +140,10 @@ ty_params = Array("ty_params", TYPE_LIMIT, 0)  # function: first parameter type 
 fparam = Array("fparam", 3000, 0)
 ty_mfirst = Array("ty_mfirst", TYPE_LIMIT, 0)  # struct or union: its first member in memb_*
 ty_mnames = Array("ty_mnames", TYPE_LIMIT, "")  # member names, as in the symbol tables
+ty_qual = Array("ty_qual", TYPE_LIMIT, 0)    # qualifiers: 1 const, 2 volatile, 4 restrict
+ty_unq = Array("ty_unq", TYPE_LIMIT, 0)      # qualified type: its unqualified type (0 for unqualified types)
+ty_qlist = Array("ty_qlist", TYPE_LIMIT, 0)  # unqualified type: its first qualified version
+ty_qnext = Array("ty_qnext", TYPE_LIMIT, 0)  # qualified type: the next qualified version of the same type
 memb_type = Array("memb_type", 2000, 0)
 memb_off = Array("memb_off", 2000, 0)
 memb_bits = Array("memb_bits", 2000, 0)       # bit-field width, 0 for other members
@@ -149,6 +157,7 @@ ms_anon = Array("ms_anon", 500, 0)
 
 local_reg = Array("local_reg", 1000, 0)
 local_kind = Array("local_kind", 1000, 0)
+local_regq = Array("local_regq", 1000, 0)    # 1 for a register variable
 global_init = Array("global_init", 1000, 0)   # 1 when the variable has an initializer
 case_val = Array("case_val", 500, 0)
 case_hi = Array("case_hi", 500, 0)            # upper word of a long long case value
@@ -174,6 +183,7 @@ tmp_arg = Array("tmp_arg", 200, 0)
 tmp_pool = Array("tmp_pool", 200, 0)
 param_name = Array("param_name", 500, "")
 param_type = Array("param_type", 500, 0)
+param_reg = Array("param_reg", 500, 0)      # 1 for a register parameter
 init_buf = Array("init_buf", 5000, 0)
 init_fsym = Array("init_fsym", 5000, 0)      # function symbol whose address init_buf holds, until it is linked
 cl_buf = Array("cl_buf", 2000, 0)            # initializer of a compound literal at file scope
@@ -298,6 +308,10 @@ nfparam = 0
 plist_depth = 0
 dtype = 0
 storage = 0                  # storage class read by specifiers()
+func_spec = 0                # 1 when specifiers() read inline or _Noreturn
+spec_cv = 0                  # qualifiers read by base_specifiers()
+reg_spec = 0                 # 1 when specifiers() read register
+reg_lval = 0                 # 1 when the current lvalue is (a member of) a register variable
 in_func = 0
 cur_func = ""                # name of the function being compiled
 it_kind = 0                  # where the initializer being read goes: IT_BUF, IT_CL, IT_REG or IT_MEM
@@ -321,6 +335,9 @@ ncase = 0
 switch_first = 0             # cases of the innermost switch are switch_first + 1 .. ncase
 switch_default = 0
 switch_depth = 0
+ucn_comment = 0              # 1 while ucn_line() is inside a block comment
+power16 = Array("power16", values=[1, 16, 256, 4096, 65536, 1048576, 16777216, 268435456])
+loop_depth = 0               # loops the current statement is inside
 switch_type = 0              # promoted type of the controlling expression of the innermost switch
 label_names = ""
 nlabel = 0
@@ -377,6 +394,7 @@ def init_tables():
         char_class[c + 33] = CL_ALPHA
         c += 1
     char_class[96] = CL_ALPHA
+    char_class[37] = CL_ALPHA
     char_class[33] = CL_SPACE
     char_class[10] = CL_SPACE
     char_class[11] = CL_SPACE
@@ -471,7 +489,19 @@ def init_tables():
     ty_size[TY_LLONG] = 2
     ty_kind[TY_ULLONG] = TK_ULLONG
     ty_size[TY_ULLONG] = 2
-    nty = 8
+    ty_kind[TY_SHORT] = TK_INT
+    ty_kind[TY_LONG] = TK_INT
+    ty_kind[TY_SCHAR] = TK_CHAR
+    ty_kind[TY_UCHAR] = TK_UINT
+    ty_kind[TY_USHORT] = TK_UINT
+    ty_kind[TY_ULONG] = TK_UINT
+    ty_kind[TY_FLOAT] = TK_DOUBLE
+    ty_kind[TY_LDOUBLE] = TK_DOUBLE
+    t = TY_SHORT
+    while t <= TY_LDOUBLE:
+        ty_size[t] = 1
+        t += 1
+    nty = TY_LDOUBLE
 
 
 # ---------------------------------------------------------------------------
@@ -517,7 +547,7 @@ def pop_input():
 
 def next_line():
     """Move to the next line of input; returns 0 at the end of the source."""
-    global lno, line, llen, lpos, hline, at_bol, ln
+    global lno, line, llen, lpos, hline, at_bol, ln, tline
     while True:
         if in_kind == IN_MACRO:
             pop_input()
@@ -555,9 +585,76 @@ def next_line():
             rest = physical_line(lno)
             text = concat(text, rest)
             n = strlen(text)
+        if index_of(text, "\\u") > 0 or index_of(text, "\\U") > 0:
+            tline = ln
+            text = ucn_line(text)
+            n = strlen(text)
         llen = n
         line = concat(text, LINE_END)
         return 1
+
+
+def ucn_line(t):
+    """t with the universal character names outside literals and comments spelled $XXXXXXXX, an identifier
+    character sequence."""
+    global ucn_comment
+    n = strlen(t)
+    out = ""
+    start = 1
+    q = 0
+    i = 1
+    while i <= n:
+        c = code_of(char_at(t, i))
+        d = 0
+        if i < n:
+            d = code_of(char_at(t, i + 1))
+        if ucn_comment == 1:
+            if c == 42 and d == 47:
+                ucn_comment = 0
+                i += 1
+        elif q != 0:
+            if c == 92:
+                i += 1
+            elif c == q:
+                q = 0
+        elif c == 34 or c == 39:
+            q = c
+        elif c == 47 and d == 42:
+            ucn_comment = 1
+            i += 1
+        elif c == 47 and d == 47:
+            break
+        elif c == 92 and (d == 117 or d == 85):
+            w = 4
+            if d == 85:
+                w = 8
+            if i + 1 + w > n:
+                error("incomplete universal character name")
+            v = 0
+            k = 1
+            while k <= w:
+                h = hex_value(code_of(char_at(t, i + 1 + k)))
+                if h < 0:
+                    error("incomplete universal character name")
+                v = v * 16 + h
+                k += 1
+            if (v < 160 and v != 36 and v != 64 and v != 96) or (v >= 55296 and v <= 57343) or v > 1114111:
+                error("invalid universal character name")
+            if i > start:
+                out = concat(out, substr(t, start, i - 1))
+            out = concat(out, "$")
+            k = 7
+            while k >= 0:
+                h = v // power16[k + 1] % 16
+                out = concat(out, char_at("0123456789ABCDEF", h + 1))
+                k -= 1
+            i += 2 + w
+            start = i
+            continue
+        i += 1
+    if start <= n:
+        out = concat(out, substr(t, start, n))
+    return out
 
 
 def physical_line(k):
@@ -865,20 +962,26 @@ def include_header(h):
 def include_directive():
     global lpos
     skip_blanks()
-    c = code_of(char_at(line, lpos))
+    t = substr(line, lpos, llen)
+    lpos = llen + 1
+    c = code_of(char_at(t, 1))
+    if c != 34 and c != 60:
+        t = expand_text(t)
+        t = unpainted(t)
+        t = trim(t)
+        c = code_of(char_at(t, 1))
     close = 62
     if c == 34:
         close = 34
     elif c != 60:
         error("expected <header> after #include")
-    lpos += 1
-    start = lpos
-    while lpos <= llen and code_of(char_at(line, lpos)) != close:
-        lpos += 1
-    if lpos > llen or lpos == start:
+    e = 2
+    k = strlen(t)
+    while e <= k and code_of(char_at(t, e)) != close:
+        e += 1
+    if e > k or e == 2:
         error("expected <header> after #include")
-    name = substr(line, start, lpos - 1)
-    lpos = llen + 1
+    name = substr(t, 2, e - 1)
     n = strlen(name)
     h = 0
     if n < HEADER_WIDTH - 1:
@@ -1179,6 +1282,10 @@ def substitute(m, base):
             raw = 0
             continue
         if c == 35:
+            if mac_np[m] < 0 and (i == n or code_of(char_at(body, i + 1)) != 35):
+                raw = 0
+                i += 1
+                continue
             if i > start:
                 out = concat(out, substr(body, start, i - 1))
             if i < n and code_of(char_at(body, i + 1)) == 35:
@@ -1637,12 +1744,16 @@ def lex_float(e):
         text = concat("0", text)
     lpos = e
     c = code_of(char_at(line, lpos))
-    if c == 102 or c == 70 or c == 108 or c == 76:
+    tfloat = 1
+    if c == 102 or c == 70:
+        tfloat = 2
+        lpos += 1
+    elif c == 108 or c == 76:
+        tfloat = 3
         lpos += 1
     tok = T_NUM
     tval = parse_float(text)
     tunsigned = 0
-    tfloat = 1
 
 
 def hex_value(c):
@@ -1712,13 +1823,17 @@ def hex_float():
         m = fres[1]
         e += 1
     c = code_of(char_at(line, q))
-    if c == 102 or c == 70 or c == 108 or c == 76:
+    tfloat = 1
+    if c == 102 or c == 70:
+        tfloat = 2
+        q += 1
+    elif c == 108 or c == 76:
+        tfloat = 3
         q += 1
     lpos = q
     tok = T_NUM
     tval = m
     tunsigned = 0
-    tfloat = 1
     twide = 0
     return 1
 
@@ -1802,6 +1917,8 @@ def lex_number():
     tval = nlo
     thi = nhi
     tunsigned = u
+    if nl == 1 and w == 0:
+        tunsigned = u + 2
     twide = w
 
 
@@ -1945,6 +2062,8 @@ def string_token(text):
     global tok, tval, tstrlen, tstrtype, data_end
     n = strlen(text)
     start = data_end + 1
+    if data_end + n + 1 > LIST_LIMIT:
+        error("string literals do not fit in memory")
     i = 1
     while i <= n:
         data_end += 1
@@ -1967,6 +2086,8 @@ def lex_string(enc):
     while True:
         if lpos > llen:
             error("missing terminating \" character")
+        if data_end + 5 > LIST_LIMIT:
+            error("string literals do not fit in memory")
         c = code_of(char_at(line, lpos))
         lpos += 1
         if c == 34:
@@ -1992,8 +2113,10 @@ def lex_string(enc):
     tstrlen = data_end - start + 1
     tstrtype = TY_CHAR
     if enc == 1:
-        tstrtype = TY_INT
-    elif enc == 2 or enc == 3:
+        tstrtype = TY_LONG
+    elif enc == 2:
+        tstrtype = TY_USHORT
+    elif enc == 3:
         tstrtype = TY_UINT
 
 
@@ -2041,7 +2164,11 @@ def char_constant(enc):
     tok = T_NUM
     tval = c
     tunsigned = 0
-    if enc == 2 or enc == 3:
+    if enc == 1:
+        tunsigned = 2
+    elif enc == 2:
+        tunsigned = 4
+    elif enc == 3:
         tunsigned = 1
     tfloat = 0
     twide = 0
@@ -2242,6 +2369,7 @@ def add_local(name, reg, t):
     local_reg[nlocal] = reg
     local_type[nlocal] = t
     local_kind[nlocal] = L_VAR
+    local_regq[nlocal] = 0
 
 
 def drop_locals(count):
@@ -2314,16 +2442,33 @@ def same_type(a, b):
     while True:
         if a == b:
             return 1
-        if ty_kind[a] != ty_kind[b]:
+        if ty_kind[a] != ty_kind[b] or ty_qual[a] != ty_qual[b]:
             return 0
+        a = unq(a)
+        b = unq(b)
+        if a == b:
+            return 1
         k = ty_kind[a]
         if k == TK_ARRAY:
             if ty_len[a] >= 0 and ty_len[b] >= 0 and ty_len[a] != ty_len[b]:
                 return 0
-        elif k == TK_STRUCT or k == TK_UNION:
-            return 0
+        elif k == TK_FUNC:
+            pa = ty_params[a]
+            pb = ty_params[b]
+            if pa > 0 and pb > 0:
+                if ty_len[a] != ty_len[b]:
+                    return 0
+                n = ty_len[a]
+                if n >= VARIADIC:
+                    n -= VARIADIC
+                i = 0
+                while i < n:
+                    same = same_type(fparam[pa + i], fparam[pb + i])
+                    if same == 0:
+                        return 0
+                    i += 1
         elif k != TK_PTR:
-            return 1
+            return 0
         a = ty_base[a]
         b = ty_base[b]
 
@@ -2347,6 +2492,10 @@ def new_type(kind, base, n, size):
     ty_base[nty] = base
     ty_len[nty] = n
     ty_size[nty] = size
+    ty_qual[nty] = 0
+    ty_unq[nty] = 0
+    ty_qlist[nty] = 0
+    ty_qnext[nty] = 0
     return nty
 
 
@@ -2356,6 +2505,81 @@ def pointer_to(t):
     p = new_type(TK_PTR, t, 0, 1)
     ty_ptr[t] = p
     return p
+
+
+def unq(t):
+    """t without its qualifiers."""
+    u = ty_unq[t]
+    if u == 0:
+        return t
+    return u
+
+
+def qual_or(a, b):
+    """Union of the qualifier sets a and b."""
+    r = 0
+    m = 1
+    while m <= 4:
+        if a // m % 2 == 1 or b // m % 2 == 1:
+            r += m
+        m = m * 2
+    return r
+
+
+def quals_cover(a, b):
+    """1 if the qualifier set a has every qualifier of b."""
+    m = 1
+    while m <= 4:
+        if b // m % 2 == 1 and a // m % 2 == 0:
+            return 0
+        m = m * 2
+    return 1
+
+
+def qualified(t, q):
+    """t with the qualifiers q added; qualifying an array qualifies its elements."""
+    if q == 0:
+        return t
+    u = unq(t)
+    q = qual_or(q, ty_qual[t])
+    k = ty_kind[u]
+    if k == TK_ARRAY:
+        e = qualified(ty_base[u], q)
+        a = array_of(e, ty_len[u])
+        return a
+    if k == TK_FUNC:
+        return u
+    v = ty_qlist[u]
+    while v != 0:
+        if ty_qual[v] == q:
+            return v
+        v = ty_qnext[v]
+    v = new_type(k, ty_base[u], ty_len[u], ty_size[u])
+    ty_params[v] = ty_params[u]
+    ty_mfirst[v] = ty_mfirst[u]
+    ty_mnames[v] = ty_mnames[u]
+    ty_unq[v] = u
+    ty_qual[v] = q
+    ty_qnext[v] = ty_qlist[u]
+    ty_qlist[u] = v
+    return v
+
+
+def is_const(t):
+    """1 if an lvalue of type t can't be modified: t is const, or a struct or union with a const member."""
+    if ty_qual[t] % 2 == 1:
+        return 1
+    ir = is_record(t)
+    if ir == 0 or ty_len[t] < 0:
+        return 0
+    m = ty_mfirst[t]
+    last = m + ty_len[t]
+    while m < last:
+        c = is_const(memb_type[m])
+        if c == 1:
+            return 1
+        m += 1
+    return 0
 
 
 def array_of(t, n):
@@ -2440,34 +2664,72 @@ def to_s(v):
 
 
 def specifiers():
-    """Declaration specifiers; returns the base type and leaves the storage class in storage."""
-    global storage
+    """Declaration specifiers; returns the (qualified) base type and leaves the storage class in storage and the
+    function specifiers (inline, _Noreturn) in func_spec."""
+    b = base_specifiers()
+    if spec_cv != 0:
+        b = qualified(b, spec_cv)
+    return b
+
+
+def base_specifiers():
+    global storage, func_spec, reg_spec, spec_cv
     base = 0
+    nbase = 0
     nlong = 0
+    nshort = 0
+    sig = 0
     any_spec = 0
     uns = 0
+    restr = 0
+    cv = 0
     storage = S_NONE
+    func_spec = 0
+    reg_spec = 0
     while True:
         t = tok
         if t == K_INT:
             if base == 0:
                 base = TY_INT
+            nbase += 1
         elif t == K_CHAR:
             base = TY_CHAR
+            nbase += 1
         elif t == K_VOID:
             base = TY_VOID
+            nbase += 1
         elif t == T_VA_LIST:
             base = pointer_to(TY_INT)
+            nbase += 1
         elif t == K_LONG:
             nlong += 1
-        elif t == K_SHORT or t == K_SIGNED or t == K_CONST or t == K_VOLATILE or t == K_REGISTER or t == K_AUTO:
+        elif t == K_SHORT:
+            nshort += 1
+        elif t == K_SIGNED:
+            sig = 1
+        elif t == K_UNSIGNED:
+            uns = 1
+        elif t == K_REGISTER:
+            reg_spec = 1
+        elif t == K_CONST:
+            cv = qual_or(cv, 1)
+        elif t == K_VOLATILE:
+            cv = qual_or(cv, 2)
+        elif t == K_AUTO or t == T_THREAD_LOCAL:
             pass
-        elif t == K_INLINE or t == K_RESTRICT or t == K_NORETURN or t == T_THREAD_LOCAL:
-            pass
+        elif t == K_INLINE or t == K_NORETURN:
+            func_spec = 1
+        elif t == K_RESTRICT:
+            restr = 1
         elif t == K_BOOL:
             base = TY_BOOL
-        elif t == K_FLOAT or t == K_DOUBLE:
+            nbase += 1
+        elif t == K_FLOAT:
+            base = TY_FLOAT
+            nbase += 1
+        elif t == K_DOUBLE:
             base = TY_DOUBLE
+            nbase += 1
         elif t == K_ALIGNAS:
             skip_parens()
             any_spec = 1
@@ -2482,42 +2744,76 @@ def specifiers():
                 storage = S_EXTERN
         elif t == K_ENUM:
             enum_specifier()
-            base = TY_INT
+            base = TY_ENUM
+            nbase += 1
             any_spec = 1
             continue
         elif t == K_STRUCT or t == K_UNION:
             base = struct_specifier(t)
+            nbase += 1
             any_spec = 1
             continue
-        elif t == K_UNSIGNED:
-            uns = 1
-        elif t == T_ID and base == 0 and nlong == 0:
+        elif t == T_ID and nbase == 0 and nlong == 0 and nshort == 0 and sig == 0 and uns == 0:
             tt = typedef_type(tval)
             if tt == 0:
                 break
             base = tt
+            nbase += 1
         elif is_spec[t + 1] == 1:
             error(concat(tval, " is not supported yet"))
         else:
             break
         any_spec = 1
         next_token()
-    if nlong > 2:
-        error("too many long specifiers")
-    if nlong == 2:
-        if base != 0 and base != TY_INT:
-            error("long long with a non-integer type")
-        base = TY_LLONG
-        if uns == 1:
-            base = TY_ULLONG
-            uns = 0
+    if nbase > 1:
+        error("two or more data types in declaration specifiers")
+    if nlong > 2 or nshort > 1:
+        error("duplicate type specifier")
+    if (sig == 1 and uns == 1) or (nlong > 0 and nshort > 0):
+        error("invalid combination of type specifiers")
     if base == 0:
         if any_spec == 0:
             error("expected a type")
+        if nlong == 0 and nshort == 0 and sig == 0 and uns == 0:
+            error("type specifier missing in declaration")
         base = TY_INT
-    if uns == 1:
-        if base != TY_INT and base != TY_CHAR:
-            error("unsigned with a non-integer type")
+    if base == TY_ENUM:
+        base = TY_INT
+        if nlong > 0 or nshort > 0 or sig == 1 or uns == 1:
+            error("invalid combination of type specifiers")
+        nbase = 2
+    if restr == 1 and ty_kind[base] != TK_PTR:
+        error("invalid use of restrict")
+    if restr == 1:
+        cv = qual_or(cv, 4)
+    spec_cv = cv
+    if base == TY_CHAR:
+        if nlong > 0 or nshort > 0:
+            error("invalid combination of type specifiers")
+        if uns == 1:
+            return TY_UCHAR
+        if sig == 1:
+            return TY_SCHAR
+        return TY_CHAR
+    if base == TY_DOUBLE and nlong == 1 and nshort == 0 and sig == 0 and uns == 0:
+        return TY_LDOUBLE
+    if base != TY_INT or nbase == 2:
+        if nlong > 0 or nshort > 0 or sig == 1 or uns == 1:
+            error("invalid combination of type specifiers")
+        return base
+    if nlong == 2:
+        base = TY_LLONG
+        if uns == 1:
+            base = TY_ULLONG
+    elif nlong == 1:
+        base = TY_LONG
+        if uns == 1:
+            base = TY_ULONG
+    elif nshort == 1:
+        base = TY_SHORT
+        if uns == 1:
+            base = TY_USHORT
+    elif uns == 1:
         base = TY_UINT
     return base
 
@@ -2612,8 +2908,8 @@ def record_body(t):
         if sd == 0:
             error("expected a member declaration")
         b = specifiers()
-        if storage != S_NONE:
-            error("storage class in a member declaration")
+        if storage != S_NONE or func_spec == 1:
+            error("storage class or function specifier in a member declaration")
         rb = is_record(b)
         if tok == 59 and rb == 1:
             nanon += 1
@@ -2716,6 +3012,13 @@ def record_body(t):
     nms = first
     ty_mnames[t] = names
     ty_size[t] = size
+    v = ty_qlist[t]
+    while v != 0:
+        ty_len[v] = ty_len[t]
+        ty_mnames[v] = names
+        ty_size[v] = size
+        ty_mfirst[v] = ty_mfirst[t]
+        v = ty_qnext[v]
 
 
 def anon_member(t, name):
@@ -2897,6 +3200,16 @@ def enum_specifier():
         if tok == 61:
             next_token()
             v = constant_expression()
+            iw = is_wide(et)
+            if iw == 1:
+                if ea == TWO32 - 1 and v > INT_MAX:
+                    v = v - TWO32
+                elif ea != 0 or v > INT_MAX:
+                    error("enumerator value is outside the range of int")
+            elif ty_kind[et] == TK_UINT and v > INT_MAX:
+                error("enumerator value is outside the range of int")
+        elif v > INT_MAX:
+            error("enumerator value is outside the range of int")
         define_constant(name, v)
         v += 1
         if tok != 44:
@@ -2929,6 +3242,7 @@ def parameter_list():
                     error("expected a parameter name")
                 nparam += 1
                 param_name[nparam] = tval
+                param_reg[nparam] = 0
                 param_type[nparam] = TY_INT
                 count += 1
                 next_token()
@@ -2953,8 +3267,9 @@ def parameter_list():
         if sd == 0:
             error("expected a parameter type")
         b = specifiers()
-        if storage != S_NONE:
-            error("storage class in a parameter declaration")
+        if storage != S_NONE or func_spec == 1:
+            error("storage class or function specifier in a parameter declaration")
+        rg = reg_spec
         if b == TY_VOID and tok == 41 and count == 0:
             break
         name = parse_decl(b)
@@ -2968,6 +3283,7 @@ def parameter_list():
         nparam += 1
         param_name[nparam] = name
         param_type[nparam] = t
+        param_reg[nparam] = rg
         count += 1
         if tok != 44:
             break
@@ -2978,7 +3294,7 @@ def parameter_list():
     i = 1
     while i <= count:
         nfparam += 1
-        fparam[nfparam] = param_type[pbase + i]
+        fparam[nfparam] = unq(param_type[pbase + i])
         i += 1
     if plist_depth > 0:
         nparam = pbase
@@ -2994,10 +3310,26 @@ def declarator():
         own_set = 0
     decl_depth += 1
     nptr = 0
+    pq = 0
+    scale = 1
+    q = 0
     while tok == 42 or tok == K_CONST or tok == K_VOLATILE or tok == K_RESTRICT:
         if tok == 42:
+            if nptr > 0:
+                pq += q * scale
+                scale = scale * 8
             nptr += 1
+            q = 0
+        elif nptr == 0:
+            error("qualifier before the first '*' of a declarator")
+        elif tok == K_CONST:
+            q = qual_or(q, 1)
+        elif tok == K_VOLATILE:
+            q = qual_or(q, 2)
+        else:
+            q = qual_or(q, 4)
         next_token()
+    pq += q * scale
     name = ""
     inner_start = ndop
     direct = 0
@@ -3048,7 +3380,8 @@ def declarator():
     while i <= nptr:
         k += 1
         tmp_kind[k] = D_PTR
-        tmp_arg[k] = 0
+        tmp_arg[k] = pq % 8
+        pq = pq // 8
         i += 1
     j = ndop
     while j > inner_end:
@@ -3090,6 +3423,8 @@ def parse_decl(base):
         k = dop_kind[i]
         if k == D_PTR:
             t = pointer_to(t)
+            if dop_arg[i] != 0:
+                t = qualified(t, dop_arg[i])
         elif k == D_ARRAY:
             t = array_of(t, dop_arg[i])
         else:
@@ -3104,6 +3439,8 @@ def parse_decl(base):
 def type_name():
     """Type name in a cast or sizeof; returns the type."""
     b = specifiers()
+    if storage != S_NONE or func_spec == 1:
+        error("storage class or function specifier in a type name")
     name = parse_decl(b)
     if strlen(name) > 0:
         error("unexpected name in a type name")
@@ -3196,8 +3533,12 @@ def static_copy():
 
 
 def rvalue():
-    """Convert an array or function designator to a pointer to its first element or to itself."""
+    """Convert an array or function designator to a pointer to its first element or to itself; a value has no
+    qualifiers."""
     global ek, ev, et, top
+    u = ty_unq[et]
+    if u != 0:
+        et = u
     k = ty_kind[et]
     if k == TK_ARRAY:
         elem = ty_base[et]
@@ -3683,6 +4024,9 @@ def check_lvalue():
     k = ty_kind[et]
     if k == TK_ARRAY or k == TK_FUNC or k == TK_VOID:
         error("assignment to an array, a function or void")
+    c = is_const(et)
+    if c == 1:
+        error("assignment of a read-only location")
 
 
 # ---------------------------------------------------------------------------
@@ -4478,18 +4822,76 @@ def place(d):
 
 
 def arith_type(a, b):
-    """Common type of the arithmetic types a and b."""
+    """Common type of the arithmetic types a and b (the usual arithmetic conversions)."""
+    a = unq(a)
+    b = unq(b)
     ka = ty_kind[a]
     kb = ty_kind[b]
     if ka == TK_DOUBLE or kb == TK_DOUBLE:
-        return TY_DOUBLE
+        if a == TY_LDOUBLE or b == TY_LDOUBLE:
+            return TY_LDOUBLE
+        if a == TY_DOUBLE or b == TY_DOUBLE:
+            return TY_DOUBLE
+        return TY_FLOAT
     if ka == TK_ULLONG or kb == TK_ULLONG:
         return TY_ULLONG
     if ka == TK_LLONG or kb == TK_LLONG:
         return TY_LLONG
+    if a == TY_ULONG or b == TY_ULONG:
+        return TY_ULONG
+    if a == TY_LONG or b == TY_LONG:
+        if ka == TK_UINT or kb == TK_UINT:
+            return TY_ULONG
+        return TY_LONG
     if ka == TK_UINT or kb == TK_UINT:
         return TY_UINT
     return TY_INT
+
+
+def promoted(t):
+    """t after the integer promotions; unsigned char and unsigned short become unsigned int."""
+    t = unq(t)
+    k = ty_kind[t]
+    if k == TK_CHAR or k == TK_BOOL:
+        return TY_INT
+    if k == TK_INT and t != TY_LONG:
+        return TY_INT
+    if k == TK_UINT and t != TY_ULONG:
+        return TY_UINT
+    return t
+
+
+def check_compare(t, lk, lv, a, b):
+    """Constraints of comparison operator t between the left operand (lk, lv) of type a and the current value of
+    type b."""
+    pa = 0
+    if ty_kind[a] == TK_PTR:
+        pa = 1
+    pb = 0
+    if ty_kind[b] == TK_PTR:
+        pb = 1
+    if pa == 0 and pb == 0:
+        return 0
+    eq = 0
+    if t == T_EQ or t == T_NE:
+        eq = 1
+    if pa == 1 and pb == 1:
+        ua = unq(ty_base[a])
+        ub = unq(ty_base[b])
+        if eq == 1 and (ty_kind[ua] == TK_VOID or ty_kind[ub] == TK_VOID):
+            return 0
+        same = same_type(ua, ub)
+        if same == 0:
+            error("comparison of distinct pointer types")
+        return 0
+    n = 0
+    if eq == 1 and pa == 1:
+        n = null_constant(b, ek, ev)
+    elif eq == 1:
+        n = null_constant(a, lk, lv)
+    if n == 0:
+        error("comparison between pointer and integer")
+    return 0
 
 
 def binary_op(t, lk, lv, lt, lh):
@@ -4497,10 +4899,20 @@ def binary_op(t, lk, lv, lt, lh):
     descriptor using operator t."""
     global ek, ev, ea, eb, eimm, et, top
     x = rvalue()
+    olt = lt
+    ot = et
     ra = is_record(lt)
     rb = is_record(et)
     if ra == 1 or rb == 1:
         error("invalid operands to binary operator")
+    if op_kind[t + 1] == O_CMP:
+        x = check_compare(t, lk, lv, olt, ot)
+    elif t == 45 and ty_kind[olt] == TK_PTR and ty_kind[ot] == TK_PTR:
+        ua = unq(ty_base[olt])
+        ub = unq(ty_base[ot])
+        same = same_type(ua, ub)
+        if same == 0:
+            error("subtraction of pointers to incompatible types")
     wa = is_wide(lt)
     wb = is_wide(et)
     if wa == 1 or wb == 1:
@@ -4536,6 +4948,7 @@ def binary_op(t, lk, lv, lt, lh):
                 error("invalid operands to binary operator")
             x = convert(TY_DOUBLE)
             x = farith(t, lk, lv)
+            et = arith_type(olt, ot)
             return 0
     uns = 0
     li = is_integer(lt)
@@ -4639,9 +5052,10 @@ def binary_op(t, lk, lv, lt, lh):
         et = rt
         return 0
     x = arith(t, lk, lv, uns)
-    et = TY_INT
-    if uns == 1:
-        et = TY_UINT
+    if t == T_SHL or t == T_SHR:
+        et = promoted(olt)
+    else:
+        et = arith_type(olt, ot)
     return 0
 
 
@@ -4800,9 +5214,11 @@ def convert_arg(t):
     ra = is_record(t)
     rb = is_record(et)
     if ra == 1 or rb == 1:
-        if t != et:
+        u = unq(t)
+        if u != et:
             error("incompatible type for argument")
         return 0
+    x = check_assign(t)
     x = convert(t)
 
 
@@ -5031,19 +5447,30 @@ def string_literal():
 
 
 def primary():
-    global ek, ev, ea, et, asg_result
+    global ek, ev, ea, et, top, asg_result, reg_lval
     asg_result = 0
+    reg_lval = 0
     if tok == T_NUM:
         ek = E_CONST
         ev = tval
         et = TY_INT
         if tunsigned == 1:
             et = TY_UINT
+        elif tunsigned == 2:
+            et = TY_LONG
+        elif tunsigned == 3:
+            et = TY_ULONG
+        elif tunsigned == 4:
+            et = TY_USHORT
         if tfloat == 1:
             et = TY_DOUBLE
+        elif tfloat == 2:
+            et = TY_FLOAT
+        elif tfloat == 3:
+            et = TY_LDOUBLE
         if twide == 1:
             et = TY_LLONG
-            if tunsigned == 1:
+            if tunsigned == 1 or tunsigned == 3:
                 et = TY_ULLONG
             ea = thi
         if pp_mode == 1 and tfloat == 0:
@@ -5071,7 +5498,7 @@ def primary():
                 error("cast to a non-scalar type")
             else:
                 x = convert(t)
-            et = t
+            et = unq(t)
             return 0
         x = expression()
         expect(41, "')'")
@@ -5096,6 +5523,7 @@ def primary():
                 ek = E_LOCAL
                 ev = local_reg[s]
                 et = local_type[s]
+                reg_lval = local_regq[s]
                 return 0
             if k == L_CONST:
                 ek = E_CONST
@@ -5113,8 +5541,7 @@ def primary():
             v = lib_lookup(name)
             if v < 0:
                 error(concat(concat("implicit declaration of library function ", name), "; include its header"))
-            f = function_returning(TY_INT, 0)
-            s = add_global(name, G_FUNC, 0, f)
+            error(concat("implicit declaration of function ", name))
         if s == 0:
             error(concat("undeclared identifier ", name))
         et = global_type[s]
@@ -5122,6 +5549,15 @@ def primary():
         if k == G_VAR:
             ek = E_GLOBAL
             ev = global_value[s]
+        elif k == G_EXTARR:
+            r = top
+            top += 1
+            at = emit(OP_LWG, r, 0, global_value[s])
+            if global_init[s] % 2 == 0:
+                global_init[s] += 1
+            ek = E_DEREF
+            ev = r
+            ea = 0
         elif k == G_CONST:
             ek = E_CONST
             ev = global_value[s]
@@ -5134,9 +5570,18 @@ def primary():
     error("expected an expression")
 
 
+def drop_data(d):
+    """Free the data after mem[d], which unevaluated code allocated."""
+    global data_end
+    while data_end > d:
+        mem[data_end] = 0
+        data_end -= 1
+
+
 def generic_selection():
     """tok is '(' after _Generic."""
     global ek, ev, ea, eb, eimm, et, top, nfixup
+    d0 = data_end
     expect(40, "'('")
     code_len = length(op)
     t0 = top
@@ -5147,6 +5592,7 @@ def generic_selection():
     truncate_code(code_len)
     top = t0
     nfixup = f0
+    drop_data(d0)
     state = 0
     dstart = 0
     dend = 0
@@ -5166,6 +5612,7 @@ def generic_selection():
             next_token()
         else:
             at = type_name()
+        bd = data_end
         expect(58, "':'")
         before = length(op)
         bt = top
@@ -5200,6 +5647,7 @@ def generic_selection():
             truncate_code(before)
             top = bt
             nfixup = bf
+            drop_data(bd)
     expect(41, "')'")
     if state == 0:
         error("_Generic selector is not compatible with any association")
@@ -5361,17 +5809,22 @@ def increment(delta, postfix):
 
 
 def postfix():
+    global reg_lval
     x = primary()
     while True:
         if tok == 91:
+            reg_lval = 0
             x = subscript()
         elif tok == 40:
+            reg_lval = 0
             call()
         elif tok == 46:
             member(0)
         elif tok == T_ARROW:
+            reg_lval = 0
             member(1)
         elif tok == T_INC or tok == T_DEC:
+            reg_lval = 0
             delta = 1
             if tok == T_DEC:
                 delta = -1
@@ -5406,6 +5859,7 @@ def member(arrow):
     if ek != E_LOCAL and ek != E_GLOBAL and ek != E_DEREF:
         error("member access on a struct or union that is not an lvalue")
     name = tval
+    sq = ty_qual[et]
     m = member_index(et, name)
     while m == 0:
         j = anon_member(et, name)
@@ -5428,11 +5882,15 @@ def member(arrow):
         ek = E_BITF
         eimm = bitf_code(m)
         et = bitf_type(m)
+        sq = qual_or(sq, ty_qual[memb_type[m]])
+    if sq != 0:
+        et = qualified(et, sq)
 
 
 def sizeof_expr():
     """tok is sizeof; the operand's code is emitted and then removed."""
     global ek, ev, et, top, nfixup
+    d0 = data_end
     next_token()
     code_len = length(op)
     saved_top = top
@@ -5446,14 +5904,19 @@ def sizeof_expr():
             expect(41, "')'")
         else:
             x = expression()
+            if ek == E_BITF:
+                error("sizeof applied to a bit-field")
             expect(41, "')'")
             t = et
     else:
         x = unary()
+        if ek == E_BITF:
+            error("sizeof applied to a bit-field")
         t = et
     truncate_code(code_len)
     top = saved_top
     nfixup = saved_fixup
+    drop_data(d0)
     c = is_complete(t)
     if c == 0:
         error("invalid application of sizeof")
@@ -5480,6 +5943,10 @@ def unary():
     if t == 38:
         next_token()
         x = unary()
+        if reg_lval == 1 and ek == E_LOCAL:
+            error("address of a register variable requested")
+        if ek == E_BITF:
+            error("cannot take the address of a bit-field")
         if ek == E_FUNC:
             p = pointer_to(et)
             et = p
@@ -5530,8 +5997,8 @@ def unary():
         if t != 33 and ty_kind[et] == TK_PTR:
             error("invalid operand to unary operator")
         if t == 43:
-            if ty_kind[et] == TK_CHAR or ty_kind[et] == TK_BOOL:
-                et = TY_INT
+            if ty_kind[et] != TK_DOUBLE and ty_kind[et] != TK_PTR:
+                et = promoted(et)
             return 0
         if t != 33 and ty_kind[et] == TK_PTR:
             error("invalid operand to unary operator")
@@ -5562,9 +6029,10 @@ def unary():
         uns = 0
         if t != 33 and ty_kind[et] == TK_UINT:
             uns = 1
+        pt = promoted(et)
         et = TY_INT
-        if uns == 1:
-            et = TY_UINT
+        if t != 33:
+            et = pt
         if ek == E_CONST:
             if t == 45:
                 ev = 0 - ev
@@ -5664,7 +6132,8 @@ def conditional():
         expect(58, "':'")
         x = conditional()
         x = rvalue()
-        if et != rt:
+        u = unq(rt)
+        if et != u:
             error("type mismatch in conditional expression")
         copy_record(E_LOCAL, d, 0)
         patch(k, length(op) + 1)
@@ -5766,22 +6235,94 @@ def cond_type(a, ka, va, b, kb, vb):
     fa = is_arith(a)
     fb = is_arith(b)
     if fa == 1 and fb == 1:
-        return arith_type(a, b)
+        t = arith_type(a, b)
+        return t
+    na = null_constant(a, ka, va)
+    nb = null_constant(b, kb, vb)
     if ty_kind[a] == TK_PTR and ty_kind[b] == TK_PTR:
-        if ty_kind[ty_base[a]] == TK_VOID and ka == E_CONST and va == 0:
+        if na == 1:
             return b
-        if ty_kind[ty_base[b]] == TK_VOID and kb == E_CONST and vb == 0:
+        if nb == 1:
             return a
-        if ty_kind[ty_base[a]] == TK_VOID:
-            return a
-        if ty_kind[ty_base[b]] == TK_VOID:
-            return b
+        ba = ty_base[a]
+        bb = ty_base[b]
+        q = qual_or(ty_qual[ba], ty_qual[bb])
+        ua = unq(ba)
+        ub = unq(bb)
+        r = ua
+        if ty_kind[ub] == TK_VOID:
+            r = ub
+        elif ty_kind[ua] != TK_VOID:
+            same = same_type(ua, ub)
+            if same == 0:
+                error("pointer type mismatch in conditional expression")
+        r = qualified(r, q)
+        t = pointer_to(r)
+        return t
+    if ty_kind[a] == TK_PTR and nb == 1:
         return a
-    if ty_kind[a] == TK_PTR:
-        return a
-    if ty_kind[b] == TK_PTR:
+    if ty_kind[b] == TK_PTR and na == 1:
         return b
+    if ty_kind[a] == TK_PTR or ty_kind[b] == TK_PTR:
+        error("pointer/integer type mismatch in conditional expression")
     return a
+
+
+def null_constant(t, k, v):
+    """1 if an operand of type t, kind k and value v is a null pointer constant."""
+    if k != E_CONST or v != 0:
+        return 0
+    ii = is_integer(t)
+    if ii == 1:
+        return 1
+    if ty_kind[t] == TK_PTR and ty_kind[ty_base[t]] == TK_VOID and ty_qual[ty_base[t]] == 0:
+        return 1
+    return 0
+
+
+def check_assign(t):
+    """The constraints of simple assignment (also initialization, arguments and return) of the current value to
+    an object of type t."""
+    x = rvalue()
+    lk = ty_kind[t]
+    rk = ty_kind[et]
+    if lk == TK_PTR:
+        if rk == TK_PTR:
+            lb = ty_base[t]
+            rb = ty_base[et]
+            c = quals_cover(ty_qual[lb], ty_qual[rb])
+            if c == 0:
+                error("conversion discards qualifiers from the pointer target type")
+            lu = unq(lb)
+            ru = unq(rb)
+            if ty_kind[lu] == TK_VOID or ty_kind[ru] == TK_VOID:
+                if ty_kind[lu] == TK_FUNC or ty_kind[ru] == TK_FUNC:
+                    error("conversion between a function pointer and void *")
+                return 0
+            same = same_type(lu, ru)
+            if same == 0:
+                error("incompatible pointer types")
+            return 0
+        n = null_constant(et, ek, ev)
+        if n == 1:
+            iw = is_wide(et)
+            if iw == 0 or ea == 0:
+                return 0
+        ii = is_integer(et)
+        if ii == 1:
+            error("pointer from integer without a cast")
+        error("incompatible types in conversion to a pointer")
+    if rk == TK_PTR:
+        if lk == TK_BOOL:
+            return 0
+        error("integer from pointer without a cast")
+    ra = is_record(t)
+    rb = is_record(et)
+    if ra == 1 or rb == 1:
+        u = unq(t)
+        if u != et:
+            error("incompatible types")
+    return 0
 
 
 def assign_expr():
@@ -5803,7 +6344,9 @@ def assign_expr():
         if t != 61:
             error("invalid operands to compound assignment")
         x = assign_expr()
-        if et != lt:
+        x = rvalue()
+        u = unq(lt)
+        if et != u:
             error("incompatible types in assignment")
         copy_record(lk, lv, la)
         ek = lk
@@ -5848,6 +6391,7 @@ def assign_expr():
         x = binary_op(bt, ck, cur, lt, 0)
     else:
         x = assign_expr()
+        x = check_assign(lt)
     if lk == E_BITF:
         x = convert(lt)
         r = to_reg()
@@ -5958,7 +6502,7 @@ def is_char_array(t):
     if tok != T_STR or ty_kind[t] != TK_ARRAY:
         return 0
     b = ty_base[t]
-    if b == tstrtype or (ty_kind[b] == TK_CHAR and tstrtype == TY_CHAR):
+    if ty_kind[b] == ty_kind[tstrtype]:
         return 1
     return 0
 
@@ -6055,6 +6599,7 @@ def put_const_word(off, v):
 def init_put_const(t, off):
     """Constant initializer for the scalar t at offset off (it_kind IT_BUF or IT_CL)."""
     v = constant_expression()
+    x = check_assign(t)
     vt = et
     fs = 0
     if init_bits > 0:
@@ -6134,13 +6679,15 @@ def init_put_value(t, off):
     rec = is_record(t)
     if rec == 1:
         x = rvalue()
-        if et != t:
+        u = unq(t)
+        if et != u:
             error("incompatible types in initialization")
         if it_kind == IT_REG:
             copy_record(E_LOCAL, it_base + off, 0)
         else:
             copy_record(E_DEREF, it_base, off)
     elif init_bits > 0:
+        x = check_assign(t)
         x = convert(t)
         r = to_reg()
         if init_mark[it_mark + off + 1] == 0:
@@ -6156,6 +6703,7 @@ def init_put_value(t, off):
             f = bitf_store(E_DEREF, it_base, off, init_bits, r)
         init_bits = 0
     else:
+        x = check_assign(t)
         x = convert(t)
         iw = is_wide(t)
         if it_kind == IT_REG:
@@ -6226,7 +6774,8 @@ def init_value(t, off):
                 x = assign_expr()
                 x = rvalue()
                 init_pend = 1
-            if et == t:
+            u = unq(t)
+            if et == u:
                 init_put_value(t, off)
                 return 1
         c = init_agg(t, off, 0)
@@ -6414,6 +6963,8 @@ def declaration():
     global nactive, top
     base = specifiers()
     st = storage
+    fs = func_spec
+    rg = reg_spec
     if tok == 59:
         next_token()
         return 0
@@ -6422,6 +6973,8 @@ def declaration():
         t = dtype
         if strlen(name) == 0:
             error("expected a name in a declaration")
+        if fs == 1 and (ty_kind[t] != TK_FUNC or st == S_TYPEDEF):
+            error(concat("inline or _Noreturn on something that is not a function: ", name))
         if st == S_TYPEDEF:
             add_local(name, 0, t)
             local_kind[nlocal] = L_TYPEDEF
@@ -6433,6 +6986,10 @@ def declaration():
                 global_kind[s] = G_FUNC
                 global_value[s] = 0
                 global_type[s] = t
+            elif global_kind[s] == G_FUNC:
+                same = same_type(global_type[s], t)
+                if same == 0:
+                    error(concat("conflicting types for ", name))
         elif st == S_EXTERN:
             if tok == 61:
                 error(concat("initializer for a block scope extern: ", name))
@@ -6456,6 +7013,7 @@ def declaration():
                 nactive = r + ty_size[t]
                 top = nactive
                 add_local(name, r, t)
+                local_regq[nlocal] = rg
             if tok == 61:
                 next_token()
                 if sized == 0:
@@ -6469,6 +7027,7 @@ def declaration():
             top = nactive
             if sized == 0:
                 add_local(name, r, t)
+                local_regq[nlocal] = rg
         if tok != 44:
             break
         next_token()
@@ -6527,7 +7086,7 @@ def patch_continues(first, target):
 
 
 def statement():
-    global top, nbreak, ncontinue, continue_target, nactive, ncase, switch_default, ngoto
+    global top, nbreak, ncontinue, continue_target, nactive, ncase, switch_default, ngoto, loop_depth
     t = tok
     if t == 123:
         compound()
@@ -6551,7 +7110,9 @@ def statement():
         saved_continue = ncontinue
         saved_target = continue_target
         continue_target = head
+        loop_depth += 1
         statement()
+        loop_depth -= 1
         at = emit(OP_J, 0, 0, head)
         patch(j, length(op) + 1)
         patch_breaks(saved_break, length(op) + 1)
@@ -6564,7 +7125,9 @@ def statement():
         saved_continue = ncontinue
         saved_target = continue_target
         continue_target = 0
+        loop_depth += 1
         statement()
+        loop_depth -= 1
         if tok != K_WHILE:
             error("expected 'while'")
         next_token()
@@ -6610,7 +7173,9 @@ def statement():
         saved_continue = ncontinue
         saved_target = continue_target
         continue_target = step
+        loop_depth += 1
         statement()
+        loop_depth -= 1
         at = emit(OP_J, 0, 0, step)
         patch(j, length(op) + 1)
         patch_breaks(saved_break, length(op) + 1)
@@ -6619,12 +7184,16 @@ def statement():
         drop_locals(saved_locals)
         nactive = saved_active
     elif t == K_BREAK:
+        if loop_depth == 0 and switch_depth == 0:
+            error("break statement not within a loop or switch")
         next_token()
         at = emit(OP_J, 0, 0, 0)
         nbreak += 1
         break_at[nbreak] = at
         expect(59, "';'")
     elif t == K_CONTINUE:
+        if loop_depth == 0:
+            error("continue statement not within a loop")
         next_token()
         at = emit(OP_J, 0, 0, continue_target)
         if continue_target == 0:
@@ -6634,6 +7203,8 @@ def statement():
     elif t == K_RETURN:
         next_token()
         if tok == 59:
+            if ty_kind[return_type] != TK_VOID:
+                error("return with no value in a function returning non-void")
             at = emit(OP_RET, 0, 0, 0)
         else:
             if ty_kind[return_type] == TK_VOID:
@@ -6642,15 +7213,19 @@ def statement():
             rr = is_record(return_type)
             iw = is_wide(return_type)
             if rr == 1:
-                if et != return_type:
+                x = rvalue()
+                u = unq(return_type)
+                if et != u:
                     error("incompatible types in return")
                 copy_record(E_DEREF, 0, 0)
                 at = emit(OP_RET, 0, 0, 0)
             elif iw == 1:
+                x = check_assign(return_type)
                 x = convert(return_type)
                 store_wide(E_DEREF, 0, 0)
                 at = emit(OP_RET, 0, 0, 0)
             else:
+                x = check_assign(return_type)
                 x = convert(return_type)
                 r = to_reg()
                 at = emit(OP_RET, r, 0, 0)
@@ -6678,8 +7253,9 @@ def statement():
         case_val[ncase] = v
         case_hi[ncase] = h
         case_at[ncase] = length(op) + 1
-        if tok != 125:
-            statement()
+        if tok == 125:
+            error("label at end of compound statement")
+        statement()
     elif t == K_DEFAULT:
         if switch_depth == 0:
             error("default label not within a switch statement")
@@ -6688,8 +7264,9 @@ def statement():
         if switch_default != 0:
             error("multiple default labels in one switch")
         switch_default = length(op) + 1
-        if tok != 125:
-            statement()
+        if tok == 125:
+            error("label at end of compound statement")
+        statement()
     elif t == K_GOTO:
         gl = tline
         next_token()
@@ -6717,8 +7294,9 @@ def statement():
             label_addr[k] = length(op) + 1
             next_token()
             next_token()
-            if tok != 125:
-                statement()
+            if tok == 125:
+                error("label at end of compound statement")
+            statement()
         else:
             x = expression()
             free_desc()
@@ -6845,6 +7423,7 @@ def function_body(s, t):
         if c == 0:
             error(concat("parameter has incomplete type: ", param_name[last_pbase + i]))
         add_local(param_name[last_pbase + i], reg, pt)
+        local_regq[nlocal] = param_reg[last_pbase + i]
         reg += ty_size[pt]
         i += 1
     nactive = reg
@@ -6916,6 +7495,20 @@ def global_variable(name, t, alias):
     return s
 
 
+def complete_tentative(s):
+    """A tentative definition of an array of unknown size gets one element at the end of the source."""
+    global data_end
+    t = array_of(ty_base[global_type[s]], 1)
+    if data_end + ty_size[t] > LIST_LIMIT:
+        error("global data does not fit in memory")
+    mem[global_value[s]] = data_end + 1
+    global_kind[s] = G_VAR
+    global_value[s] = data_end + 1
+    global_type[s] = t
+    global_init[s] = 0
+    data_end += ty_size[t]
+
+
 def new_static(name, t, alias):
     global data_end
     addr = data_end + 1
@@ -6931,6 +7524,10 @@ def new_static(name, t, alias):
 
 def file_variable(s, name, t, st):
     """File scope object declaration (or a block scope extern); s is the symbol already declared, or 0."""
+    global data_end
+    unsized = 0
+    if ty_kind[t] == TK_ARRAY and ty_len[t] < 0 and tok != 61:
+        unsized = 1
     if s == 0:
         if st == S_EXTERN and tok != 61:
             v = lib_lookup(name)
@@ -6938,7 +7535,31 @@ def file_variable(s, name, t, st):
                 s = add_global(name, G_VAR, v, t)
                 global_init[s] = 1
                 return s
+        if unsized == 1 and st != S_STATIC:
+            if data_end + 1 > LIST_LIMIT:
+                error(concat("global data does not fit in memory: ", name))
+            data_end += 1
+            s = add_global(name, G_EXTARR, data_end, t)
+            if st != S_EXTERN:
+                global_init[s] = 2
+            return s
         s = global_variable(name, t, "")
+        return s
+    if global_kind[s] == G_EXTARR:
+        same = same_type(global_type[s], t)
+        if same == 0:
+            error(concat("conflicting types for ", name))
+        if unsized == 1:
+            if st != S_EXTERN and global_init[s] < 2:
+                global_init[s] += 2
+            return s
+        cell = global_value[s]
+        d = global_variable(name, t, "")
+        global_kind[s] = G_VAR
+        global_value[s] = global_value[d]
+        global_type[s] = global_type[d]
+        global_init[s] = global_init[d]
+        mem[cell] = global_value[d]
         return s
     if global_kind[s] != G_VAR:
         error(concat(name, " redeclared as a different kind of symbol"))
@@ -6965,6 +7586,7 @@ def external_declaration():
             return 0
     base = specifiers()
     st = storage
+    fs = func_spec
     if tok == 59:
         next_token()
         return 0
@@ -6973,6 +7595,8 @@ def external_declaration():
         t = dtype
         if strlen(name) == 0:
             error("expected a name in a declaration")
+        if fs == 1 and (ty_kind[t] != TK_FUNC or st == S_TYPEDEF):
+            error(concat("inline or _Noreturn on something that is not a function: ", name))
         s = find_global(name)
         if st == S_TYPEDEF:
             if s == 0:
@@ -6992,6 +7616,10 @@ def external_declaration():
                 s = add_global(name, G_FUNC, 0, t)
             elif global_kind[s] != G_FUNC and global_kind[s] != G_SYSCALL:
                 error(concat(name, " redeclared as a different kind of symbol"))
+            elif last_knr == 0:
+                same = same_type(global_type[s], t)
+                if same == 0:
+                    error(concat("conflicting types for ", name))
             if last_knr == 1 and tok != 123 and tok != 59 and tok != 44:
                 knr_declarations()
             if tok == 123:
@@ -7014,8 +7642,8 @@ def knr_declarations():
     kp = nparam
     while tok != 123:
         b = specifiers()
-        if storage != S_NONE and storage != S_EXTERN:
-            error("storage class in a parameter declaration")
+        if (storage != S_NONE and storage != S_EXTERN) or func_spec == 1:
+            error("storage class or function specifier in a parameter declaration")
         while True:
             name = parse_decl(b)
             t = dtype
@@ -7126,6 +7754,7 @@ def reset():
     i = 1
     while i <= nty:
         ty_ptr[i] = 0
+        ty_qlist[i] = 0
         i += 1
     hi = data_end
     if length(op) > STUB_LEN:
@@ -7167,7 +7796,7 @@ def compile():
     data_end = lib_info[2]
     init_tables()
     f = function_returning(TY_INT, 1)
-    s = add_global("putchar", G_SYSCALL, SYS_PUTC, f)
+    s = add_global("__sys_putc", G_SYSCALL, SYS_PUTC, f)
     s = add_global("__exit", G_SYSCALL, SYS_EXIT, f)
     f = function_returning(TY_INT, 0)
     s = add_global("__sys_getc", G_SYSCALL, SYS_GETC, f)
@@ -7194,6 +7823,14 @@ def compile():
     i = 1
     while i <= ndfix:
         link_symbol(dfix_sym[i])
+        i += 1
+    i = 1
+    while i <= nglobal:
+        if global_kind[i] == G_EXTARR and global_init[i] >= 2:
+            complete_tentative(i)
+        elif global_kind[i] == G_EXTARR and global_init[i] == 1:
+            n = global_name(i)
+            error(concat("undefined reference to ", n))
         i += 1
     xs = 0
     if lib_info[3] == 0:

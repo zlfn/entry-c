@@ -1,4 +1,5 @@
 /* integer arithmetic, locals, globals and control flow */
+#include <stdio.h>
 int counter = 3;
 int limit;
 

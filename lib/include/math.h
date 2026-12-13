@@ -1,7 +1,7 @@
 #define HUGE_VAL (1e308 * 10)
-#define HUGE_VALF HUGE_VAL
-#define HUGE_VALL HUGE_VAL
-#define INFINITY HUGE_VAL
+#define HUGE_VALF ((float)HUGE_VAL)
+#define HUGE_VALL ((long double)HUGE_VAL)
+#define INFINITY HUGE_VALF
 #define FP_INFINITE 1
 #define FP_NAN 0
 #define FP_NORMAL 4
@@ -19,7 +19,7 @@
 #define M_2_PI 0.63661977236758134308
 #define M_SQRT2 1.41421356237309504880
 #define M_SQRT1_2 0.70710678118654752440
-typedef double float_t;
+typedef float float_t;
 typedef double double_t;
 #define isinf(x) ((x) > 1.7976931348623157e308 || (x) < -1.7976931348623157e308)
 #define isnan(x) 0
@@ -66,79 +66,79 @@ double atan2(double y, double x);
 double sinh(double x);
 double cosh(double x);
 double tanh(double x);
-#define fabsf fabs
-#define fabsl fabs
-#define floorf floor
-#define floorl floor
-#define ceilf ceil
-#define ceill ceil
-#define truncf trunc
-#define truncl trunc
-#define roundf round
-#define roundl round
-#define rintf rint
-#define rintl rint
-#define nearbyintf nearbyint
-#define nearbyintl nearbyint
-#define fmodf fmod
-#define fmodl fmod
-#define remainderf remainder
-#define remainderl remainder
-#define fminf fmin
-#define fminl fmin
-#define fmaxf fmax
-#define fmaxl fmax
-#define fdimf fdim
-#define fdiml fdim
-#define copysignf copysign
-#define copysignl copysign
-#define frexpf frexp
-#define frexpl frexp
-#define ldexpf ldexp
-#define ldexpl ldexp
-#define modff modf
-#define modfl modf
-#define sqrtf sqrt
-#define sqrtl sqrt
-#define cbrtf cbrt
-#define cbrtl cbrt
-#define hypotf hypot
-#define hypotl hypot
-#define expf exp
-#define expl exp
-#define exp2f exp2
-#define exp2l exp2
-#define expm1f expm1
-#define expm1l expm1
-#define logf log
-#define logl log
-#define log10f log10
-#define log10l log10
-#define log2f log2
-#define log2l log2
-#define log1pf log1p
-#define log1pl log1p
-#define powf pow
-#define powl pow
-#define sinf sin
-#define sinl sin
-#define cosf cos
-#define cosl cos
-#define tanf tan
-#define tanl tan
-#define asinf asin
-#define asinl asin
-#define acosf acos
-#define acosl acos
-#define atanf atan
-#define atanl atan
-#define atan2f atan2
-#define atan2l atan2
-#define sinhf sinh
-#define sinhl sinh
-#define coshf cosh
-#define coshl cosh
-#define tanhf tanh
-#define tanhl tanh
-#define lroundf lround
-#define llroundf llround
+float fabsf(float x);
+long double fabsl(long double x);
+float floorf(float x);
+long double floorl(long double x);
+float ceilf(float x);
+long double ceill(long double x);
+float truncf(float x);
+long double truncl(long double x);
+float roundf(float x);
+long double roundl(long double x);
+float rintf(float x);
+long double rintl(long double x);
+float nearbyintf(float x);
+long double nearbyintl(long double x);
+float fmodf(float x, float y);
+long double fmodl(long double x, long double y);
+float remainderf(float x, float y);
+long double remainderl(long double x, long double y);
+float fminf(float x, float y);
+long double fminl(long double x, long double y);
+float fmaxf(float x, float y);
+long double fmaxl(long double x, long double y);
+float fdimf(float x, float y);
+long double fdiml(long double x, long double y);
+float copysignf(float x, float y);
+long double copysignl(long double x, long double y);
+float frexpf(float x, int *e);
+long double frexpl(long double x, int *e);
+float ldexpf(float x, int e);
+long double ldexpl(long double x, int e);
+float modff(float x, float *ip);
+long double modfl(long double x, long double *ip);
+float sqrtf(float x);
+long double sqrtl(long double x);
+float cbrtf(float x);
+long double cbrtl(long double x);
+float hypotf(float x, float y);
+long double hypotl(long double x, long double y);
+float expf(float x);
+long double expl(long double x);
+float exp2f(float x);
+long double exp2l(long double x);
+float expm1f(float x);
+long double expm1l(long double x);
+float logf(float x);
+long double logl(long double x);
+float log10f(float x);
+long double log10l(long double x);
+float log2f(float x);
+long double log2l(long double x);
+float log1pf(float x);
+long double log1pl(long double x);
+float powf(float x, float y);
+long double powl(long double x, long double y);
+float sinf(float x);
+long double sinl(long double x);
+float cosf(float x);
+long double cosl(long double x);
+float tanf(float x);
+long double tanl(long double x);
+float asinf(float x);
+long double asinl(long double x);
+float acosf(float x);
+long double acosl(long double x);
+float atanf(float x);
+long double atanl(long double x);
+float atan2f(float y, float x);
+long double atan2l(long double y, long double x);
+float sinhf(float x);
+long double sinhl(long double x);
+float coshf(float x);
+long double coshl(long double x);
+float tanhf(float x);
+long double tanhl(long double x);
+long lroundf(float x);
+long long llroundf(float x);

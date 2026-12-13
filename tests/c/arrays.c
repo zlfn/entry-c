@@ -1,4 +1,5 @@
 /* arrays: local and global, multidimensional, initializers, sizeof */
+#include <stdio.h>
 void print_int(int n) {
     if (n < 0) {
         putchar('-');

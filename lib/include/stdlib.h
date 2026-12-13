@@ -4,7 +4,7 @@
 #define RAND_MAX 2147483647
 #define MB_CUR_MAX 1
 typedef unsigned int size_t;
-typedef int wchar_t;
+typedef long wchar_t;
 typedef struct { int quot, rem; } div_t;
 typedef struct { long quot, rem; } ldiv_t;
 typedef struct { long long quot, rem; } lldiv_t;

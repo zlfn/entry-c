@@ -1,0 +1,8 @@
+char schar uchar short ushort long
+ulong float ldouble double float
+long ulong ulong ldouble long
+int int uint ulong long
+float double ldouble int long
+float ldouble long short
+ushort long
+x ## y 10 42
