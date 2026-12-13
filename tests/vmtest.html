@@ -1,6 +1,6 @@
 <!doctype html>
 <!--
-    Entry VM test page, served by tools/run_tests.mjs at /vmtest/index.html.
+    Entry VM test page, served by tests/run_tests.mjs at /vmtest/index.html.
     Everything else is served from a built entryjs checkout. The library list is the one
     entryjs uses for its own browser tests (test/browser/textcoding/index.html).
 
@@ -71,7 +71,7 @@
                 const findList = (name) => Entry.variableContainer.lists_.find((v) => v.name_ === name);
                 const valueOf = (name) => findVar(name)?.getValue();
                 const errors = [];
-                const RUNNING = 8, KEY_ENTER = 1013, KEY_EOF = 3100;  // vm slot and keys of tools/build_entryc.py
+                const RUNNING = 8, KEY_ENTER = 1013, KEY_EOF = 3100;  // vm slot and keys of build.py
                 window.addEventListener('error', (e) => errors.push(String(e.message)));
 
                 async function loadProject(path) {

@@ -1,12 +1,13 @@
-"""C compiler written in the DSL of tools/dsl.py. See compiler.md."""
+"""C compiler written in the DSL of entry/dsl.py. See compiler.md."""
 
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "entry"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vm"))
 from dsl import Array, push, pop, reset_globals, strlen, char_at, substr, concat, index_of, code_of, length, halt  # noqa: E402,F401
 from opcodes import OPCODE  # noqa: E402
-from risa import FORMAT  # noqa: E402
+from isa import FORMAT  # noqa: E402
 from runtime import fail, start_program, fres, fadd, fsub, fmul, ftoi, parse_float, fdiv_to  # noqa: E402,F401
 from runtime import date_year, date_month, date_day, date_hour, date_minute, date_second  # noqa: E402,F401
 from headers import HEADER_NAMES, HEADER_WIDTH, HEADER_LINES, HEADER_FIRST, HEADER_LAST, NHEADERS  # noqa: E402

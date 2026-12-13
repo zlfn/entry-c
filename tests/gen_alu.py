@@ -1,7 +1,7 @@
 """Generate ALU, comparison and branch tests for the Entry ISA.
 
 Expected values come from C semantics (ctypes 32-bit integers, Fraction division),
-independent of tools/risa.py. Pairs that overflow (UB) or divide by zero are skipped.
+independent of vm/vmref.py. Pairs that overflow (UB) or divide by zero are skipped.
 
     python3 tests/gen_alu.py [OUT_DIR]          # write alu_N.s and alu_N.expected (default build/alu)
     python3 tests/gen_alu.py [OUT_DIR] --check  # also run them on the reference VM and compare
@@ -12,8 +12,9 @@ import sys
 from fractions import Fraction
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
-import risa  # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, "vm"))
+import asm  # noqa: E402
+import vmref  # noqa: E402
 
 I32 = lambda x: ctypes.c_int32(x).value   # noqa: E731
 U32 = lambda x: ctypes.c_uint32(x).value  # noqa: E731
@@ -158,7 +159,7 @@ def main():
         with open(base + ".expected", "w") as f:
             f.write("\n".join(expected) + "\n")
         if "--check" in sys.argv:
-            got = [line.rstrip() for line in risa.run(risa.assemble(source), strict=True)["out"]]
+            got = [line.rstrip() for line in vmref.run(asm.assemble(source), strict=True)["out"]]
             if got != expected:
                 failed += 1
                 line = next(j for j, (g, w) in enumerate(zip(got + [""] * len(expected), expected)) if g != w)

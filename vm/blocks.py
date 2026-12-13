@@ -3,16 +3,17 @@
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, d) for d in ("entry", "vm", "compiler", "ide")]
 
 import entryfloat  # noqa: E402
 import opcodes  # noqa: E402
-import risa  # noqa: E402
+import isa  # noqa: E402
 from entgen import *  # noqa: E402,F401,F403
 
 MEM_SIZE = 5000
 TWO31, TWO32 = 2 ** 31, 2 ** 32
-ASCII = risa.ASCII  # characters for codes 32..126
+ASCII = isa.ASCII  # characters for codes 32..126
 
 # slots of the state list `vm`
 PC, BP, HP, T1, T2, T3, ARGP, RUNNING, EXIT_CODE, DATA_END, TRAP = range(1, 12)
@@ -167,7 +168,7 @@ def call(funcs, target, r):
 
 
 def body(mnem, funcs, r):
-    f = risa.FORMAT[mnem]
+    f = isa.FORMAT[mnem]
     if mnem == "MV": return [r.set_reg(r.fa, r.reg(r.fb)), r.next]
     if mnem == "FADD": return [r.set_reg(r.fa, add(r.reg(r.fb), r.reg(r.fc))), r.next]
     if mnem == "FSUB": return [r.set_reg(r.fa, sub(r.reg(r.fb), r.reg(r.fc))), r.next]
@@ -211,7 +212,7 @@ def body(mnem, funcs, r):
     if mnem == "SYS":
         # address of the argument / result slot = bp + k + 2
         return [set_vm(ARGP, add(add(r.bp, r.fa), 2))] + dispatch_by_field(
-            r.fc, risa.SYSCALLS, lambda name: syscall(name, funcs, r))
+            r.fc, isa.SYSCALLS, lambda name: syscall(name, funcs, r))
     raise KeyError(mnem)
 
 
@@ -374,7 +375,7 @@ def add_vm(p, code=(), data=(), frames=None, mem_size=MEM_SIZE):
     numbering, tree = opcodes.OPCODE, opcodes.TREE
     for name, values in program_lists(code, data, frames, mem_size).items():
         p.add_list(name, values)
-    p.add_list("trap_text", [risa.TRAPS[k] for k in TRAP_KINDS])
+    p.add_list("trap_text", [isa.TRAPS[k] for k in TRAP_KINDS])
     p.add_list("pow2", [2 ** k for k in range(33)])
     p.add_list("pow10", entryfloat.P10)
     p.add_list("and_table", [x & y for x in range(64) for y in range(64)])

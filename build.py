@@ -1,7 +1,7 @@
 """Build the entry-c project: the IDE (ide/editor.py), the C compiler (compiler/cc.py) and the Entry VM.
 
-    python3 tools/build_entryc.py -o build/entry-c.ent                        # example source
-    python3 tools/build_entryc.py tests/c/basics.c -o build/basics.json --run  # compiles and runs on start
+    python3 build.py -o build/entry-c.ent                         # example source
+    python3 build.py tests/c/basics.c -o build/basics.json --run  # compiles and runs on start
 """
 import argparse
 import functools
@@ -10,11 +10,9 @@ import json
 import os
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
-sys.path.insert(0, os.path.join(ROOT, "compiler"))
-sys.path.insert(0, os.path.join(ROOT, "ide"))
-import build_vm  # noqa: E402
+ROOT = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [os.path.join(ROOT, d) for d in ("entry", "vm", "compiler", "ide")]
+import blocks  # noqa: E402
 import dsl  # noqa: E402
 import entgen as E  # noqa: E402
 import cc  # noqa: E402
@@ -242,8 +240,8 @@ def output_function(p):
     """show_output: the last lines of `output`, the unfinished line and the line being typed, when they changed."""
     f = p.define_function("show_output")
     n = E.list_len("output")
-    tail = E.concat(E.item("io", build_vm.LINE), E.item("io", build_vm.TYPED))
-    waiting = E.cmp(E.item("vm", build_vm.RUNNING), "=", 2)
+    tail = E.concat(E.item("io", blocks.LINE), E.item("io", blocks.TYPED))
+    waiting = E.cmp(E.item("vm", blocks.RUNNING), "=", 2)
     text = [E.setv("out_first", E.add(E.sub(n, E.v("out_rows")), 2))]
     for k in range(BIG_ROWS - 1):
         idx = E.add(E.v("out_first"), k)
@@ -251,10 +249,10 @@ def output_function(p):
                           [E.setv("out_text", E.concat(E.concat(E.v("out_text"), E.item("output", idx)), "\n"))]))
     f.body = [
         E.if_(E.or_(E.or_(E.cmp(n, "!=", E.v("out_lines")), E.cmp(E.strlen(tail), "!=", E.v("out_chars"))),
-                    E.cmp(E.item("vm", build_vm.RUNNING), "!=", E.v("out_wait"))), [
+                    E.cmp(E.item("vm", blocks.RUNNING), "!=", E.v("out_wait"))), [
             E.setv("out_lines", n),
             E.setv("out_chars", E.strlen(tail)),
-            E.setv("out_wait", E.item("vm", build_vm.RUNNING)),
+            E.setv("out_wait", E.item("vm", blocks.RUNNING)),
             E.setv("out_text", ""),
             *text,
             E.if_else(waiting, set_view(editor.V_OUTPUT, E.concat(E.concat(E.v("out_text"), tail), CURSOR)),
@@ -282,10 +280,10 @@ def compiler_weights():
 
 
 def build(source_lines=EXAMPLE, run_on_start=False, program=None):
-    """program: an assembled program (risa.assemble) to run instead of compiling the source."""
+    """program: an assembled program (asm.assemble) to run instead of compiling the source."""
     p = E.Project()
     p.main_visible = False
-    start_clock, stop_clock = build_vm.add_status_vars(p)
+    start_clock, stop_clock = blocks.add_status_vars(p)
     for name in ["phase", "run_request", "stop_request", "out_text", "out_lines", "out_chars", "out_wait",
                  "drag_key", "compile_time", "in_key", "wait_shown", "out_mode", "out_next", "out_request", "out_dy", "out_first"]:
         p.add_var(name, 0)
@@ -307,15 +305,15 @@ def build(source_lines=EXAMPLE, run_on_start=False, program=None):
 
     lib = ccref.library()
     if program:
-        machine = build_vm.add_vm(p, program["code"], program["data"], program["frames"])
+        machine = blocks.add_vm(p, program["code"], program["data"], program["frames"])
     else:
-        machine = build_vm.add_vm(p, lib["code"][:cc.STUB_LEN], frames=lib["frames"][:cc.STUB_LEN])
+        machine = blocks.add_vm(p, lib["code"][:cc.STUB_LEN], frames=lib["frames"][:cc.STUB_LEN])
     for name, value in ccref.lib_lists(lib).items():
         p.add_list(name, value)
     builtins = {
         "fail": (lambda msg: [E.append("output", msg), E.setv("phase", P_ERROR), E.setitem("cv", dsl.STATE, 0)],
                  True),
-        "start_program": (lambda n: [E.setitem("vm", build_vm.DATA_END, n), machine.reset(),
+        "start_program": (lambda n: [E.setitem("vm", blocks.DATA_END, n), machine.reset(),
                                      E.setv("compile_time", E.timer_value()),
                                      *set_view(editor.V_STATUS, "실행 중…"),
                                      E.setv("phase", P_RUN)], False),
@@ -362,30 +360,30 @@ def build(source_lines=EXAMPLE, run_on_start=False, program=None):
     # input_key: one key typed while the program waits for input
     io = lambda slot: E.item("io", slot)  # noqa: E731
     set_io = lambda slot, v: E.setitem("io", slot, v)  # noqa: E731
-    typed, key = io(build_vm.TYPED), E.v("in_key")
-    resume = [E.setitem("vm", build_vm.RUNNING, 1), E.setv("wait_shown", 0), *set_view(editor.V_STATUS, "실행 중…")]
+    typed, key = io(blocks.TYPED), E.v("in_key")
+    resume = [E.setitem("vm", blocks.RUNNING, 1), E.setv("wait_shown", 0), *set_view(editor.V_STATUS, "실행 중…")]
     input_key = p.define_function("input_key")
     input_key.body = [
         E.setv("in_key", E.item("in_keys", 1)),
         E.remove_at("in_keys", 1),
         E.if_else(E.and_(E.cmp(key, ">=", 32), E.cmp(key, "<=", 126)),
-                  [set_io(build_vm.TYPED, E.concat(typed, E.char_at(build_vm.ASCII, E.sub(key, 31))))], [
+                  [set_io(blocks.TYPED, E.concat(typed, E.char_at(blocks.ASCII, E.sub(key, 31))))], [
             E.if_(E.and_(E.cmp(key, "=", 1000 + 8), E.cmp(E.strlen(typed), ">", 0)), [
-                E.if_else(E.cmp(E.strlen(typed), "=", 1), [set_io(build_vm.TYPED, "")],
-                          [set_io(build_vm.TYPED, E.substr(typed, 1, E.sub(E.strlen(typed), 1)))]),
+                E.if_else(E.cmp(E.strlen(typed), "=", 1), [set_io(blocks.TYPED, "")],
+                          [set_io(blocks.TYPED, E.substr(typed, 1, E.sub(E.strlen(typed), 1)))]),
             ]),
             E.if_(E.cmp(key, "=", 1000 + 13), [
-                set_io(build_vm.INBUF, E.concat(io(build_vm.INBUF), E.concat(typed, "\n"))),
-                set_io(build_vm.LINE, E.concat(io(build_vm.LINE), typed)),
+                set_io(blocks.INBUF, E.concat(io(blocks.INBUF), E.concat(typed, "\n"))),
+                set_io(blocks.LINE, E.concat(io(blocks.LINE), typed)),
                 machine.funcs["flush_line"].call(),
-                set_io(build_vm.TYPED, ""),
+                set_io(blocks.TYPED, ""),
                 *resume,
             ]),
             E.if_(E.cmp(key, "=", K_EOF), [
-                set_io(build_vm.INBUF, E.concat(io(build_vm.INBUF), typed)),
-                set_io(build_vm.LINE, E.concat(io(build_vm.LINE), typed)),
-                set_io(build_vm.TYPED, ""),
-                set_io(build_vm.EOF, 1),
+                set_io(blocks.INBUF, E.concat(io(blocks.INBUF), typed)),
+                set_io(blocks.LINE, E.concat(io(blocks.LINE), typed)),
+                set_io(blocks.TYPED, ""),
+                set_io(blocks.EOF, 1),
                 *resume,
             ]),
         ]),
@@ -395,7 +393,7 @@ def build(source_lines=EXAMPLE, run_on_start=False, program=None):
         stop_clock.call(),
         *machine.finish(),
         show_output.call(),
-        E.if_else(E.cmp(E.item("vm", build_vm.TRAP), "=", 0),
+        E.if_else(E.cmp(E.item("vm", blocks.TRAP), "=", 0),
                   set_view(editor.V_STATUS, E.concat(
                       E.concat(E.concat("종료 코드 ", E.v("exit_code")), E.concat(" · 컴파일 ", seconds(E.v("compile_time")))),
                       E.concat(E.concat("초 · 실행 ", seconds(E.sub(E.v("elapsed"), E.v("compile_time")))), "초"))),

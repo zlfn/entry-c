@@ -4,8 +4,9 @@ import heapq
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(__file__))
-import risa  # noqa: E402
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, d) for d in ("entry", "vm", "compiler", "ide")]
+import isa  # noqa: E402
 
 DEFAULT_WEIGHTS = {  # percent of the instructions the C tests run (tests/c, average over programs)
     "LI": 15, "MV": 11, "BEQI": 9.8, "J": 8.9, "LW": 8.2, "ADDI": 6.3, "BNEI": 5.9, "ADD": 4.5, "RET": 4.3,
@@ -20,7 +21,7 @@ RARE_WEIGHT = 0.1
 
 def huffman_tree(weights=None):
     """Returns (mnemonic -> opcode, tree); a tree is ('leaf', mnemonic) or ('node', left, right)."""
-    weights = {m: (weights or DEFAULT_WEIGHTS).get(m, RARE_WEIGHT) for m in risa.MNEMONICS}
+    weights = {m: (weights or DEFAULT_WEIGHTS).get(m, RARE_WEIGHT) for m in isa.MNEMONICS}
     heap = [(w, i, ("leaf", m)) for i, (m, w) in enumerate(sorted(weights.items()))]
     heapq.heapify(heap)
     n = len(heap)

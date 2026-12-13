@@ -1,7 +1,7 @@
 """Run the DSL C compiler (compiler/cc.py) in Python: the reference compiler.
 
-    python3 tools/ccref.py prog.c            # compile, run on the reference VM, print output
-    python3 tools/ccref.py prog.c --asm      # also print the generated code
+    python3 compiler/ccref.py prog.c            # compile, run on the reference VM, print output
+    python3 compiler/ccref.py prog.c --asm      # also print the generated code
 """
 import argparse
 import functools
@@ -12,10 +12,9 @@ import os
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "tools"))
-sys.path.insert(0, os.path.join(ROOT, "compiler"))
+sys.path[:0] = [os.path.join(ROOT, d) for d in ("entry", "vm", "compiler")]
 import opcodes  # noqa: E402
-import risa  # noqa: E402
+import vmref  # noqa: E402
 import runtime  # noqa: E402
 import cc  # noqa: E402
 
@@ -177,7 +176,7 @@ def main():
     if args.asm:
         for i, (m, a, b, c) in enumerate(result["code"], 1):
             print(f"{i:4}  {m:6} {a}, {b}, {c}", file=sys.stderr)
-    r = risa.run(result, inputs=args.input, strict=True)
+    r = vmref.run(result, inputs=args.input, strict=True)
     for line in r["out"]:
         print(line)
     print(f"--- exit {r['exit']}, {r['steps']} steps, {len(result['code'])} code words", file=sys.stderr)

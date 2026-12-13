@@ -3,7 +3,7 @@
  * Run build/<name>.json projects in headless Chrome on a local entryjs build and
  * compare them with build/<name>.expected.json (written by the reference VM).
  *
- *   ENTRYJS=<built entryjs checkout> node tools/run_tests.mjs <name>... [options]
+ *   ENTRYJS=<built entryjs checkout> node tests/run_tests.mjs <name>... [options]
  *
  * A project whose expected.json has inputs gets them typed, a line at a time, whenever it waits for input.
  *
@@ -13,7 +13,7 @@
  *   --playentry     run on the Entry build that playentry.org serves instead of ENTRYJS
  *   --webgl         draw the stage with WebGL, as playentry does when its WebGL option is on
  *
- * The static server serves /vmtest/index.html from tools/vmtest.html, /vmtest/build/ from
+ * The static server serves /vmtest/index.html from tests/vmtest.html, /vmtest/build/ from
  * build/, and /ext/<host>/<path> from .cache/ext (downloaded from https://<host>/<path> on
  * first use); every other path comes from ENTRYJS.
  * CHROME_PATH overrides the browser (default: the Chromium downloaded by Playwright).
@@ -64,7 +64,7 @@ async function fetchExternal(rel, file) {
 }
 
 function resolveRequest(pathname) {
-    if (pathname === '/vmtest/index.html') return path.join(PROJECT, 'tools/vmtest.html');
+    if (pathname === '/vmtest/index.html') return path.join(PROJECT, 'tests/vmtest.html');
     const [root, rel] = pathname.startsWith('/vmtest/build/')
         ? [BUILD, pathname.slice('/vmtest/build/'.length)]
         : pathname.startsWith('/ext/')

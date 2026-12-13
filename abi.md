@@ -18,9 +18,9 @@
 
 `long long` 값은 64비트 2의 보수 표현을 32비트씩 나눈 **두 워드(word pair)** 로, 연속한 두 칸에 하위 워드 `lo`, 상위 워드 `hi` 순서로 저장합니다. 두 워드는 모두 `[0, 2^32)`의 값이고, 값은 `lo + hi × 2^32`를 2^64로 나눈 나머지입니다(`long long`이면 2^63 이상을 음수로 읽음). 엔트리의 수는 2^53 미만의 정수까지만 정확하므로 64비트 값을 한 칸에 담지 않습니다. 두 워드가 모두 부호 없는 값이라서 `long long`과 `unsigned long long`의 표현이 같고, 둘 사이의 변환에는 명령이 필요 없습니다.
 
-`sizeof`와 `_Alignof`는 `long long`을 뺀 모든 스칼라 타입(부동소수점 포함)에서 1이고, `sizeof(long long)`은 2입니다. `sizeof`의 결과 타입 `size_t`는 `unsigned int`입니다. `ptrdiff_t`, `intptr_t`는 `int`, `uintptr_t`는 `unsigned int`, `intmax_t`, `int64_t`는 `long long`, `uintmax_t`, `uint64_t`는 `unsigned long long`입니다. `int_least8_t`, `int_least16_t`처럼 폭이 32보다 작은 `least`, `fast` 타입은 gcc `-m32`와 같은 `signed char`, `short`, `unsigned char`, `unsigned short` 등이며, 정확한 폭의 `int8_t`, `int16_t`는 없습니다.
+`sizeof`와 `_Alignof`는 `long long`을 뺀 모든 스칼라 타입(부동소수점 포함)에서 1이고, `sizeof(long long)`은 2입니다. `sizeof`의 결과 타입 `size_t`는 `unsigned int`입니다. `ptrdiff_t`, `intptr_t`는 `int`, `uintptr_t`는 `unsigned int`, `intmax_t`, `int64_t`는 `long long`, `uintmax_t`, `uint64_t`는 `unsigned long long`입니다. `int_least8_t`, `int_least16_t`처럼 폭이 32보다 작은 `least`, `fast` 타입은 `signed char`, `short`, `unsigned char`, `unsigned short` 등이며, 정확한 폭의 `int8_t`, `int16_t`는 없습니다.
 
-`unsigned char`와 `unsigned short`는 32비트라서 `int`로 모든 값을 나타낼 수 없으므로, 정수 승격에서 `unsigned int`가 됩니다.
+정수 승격에서 `unsigned char`와 `unsigned short`는 `unsigned int`가 됩니다.
 
 `wchar_t`는 `long`, `char16_t`는 `unsigned short`, `char32_t`는 `unsigned int`입니다. 문자열 리터럴의 한 요소에는 다음 값이 들어갑니다.
 
@@ -44,7 +44,7 @@
 | `/ % >>` | `DIV REM SR` | `DIV REM SR` |
 | 비교 | `Scc`, `Bcc` | `Scc`, `Bcc` |
 
-한쪽이 부동소수점 타입이면 다른 쪽도 부동소수점으로 보고 `FADD`, `FSUB`, `FMUL`, `FDIV`를 쓰며, 비교는 정수와 같은 `Scc`, `Bcc`입니다. 정수 값은 그대로 부동소수점 값이 되므로 정수에서 부동소수점으로 바꾸는 명령은 없습니다.
+한쪽이 부동소수점 타입이면 `FADD`, `FSUB`, `FMUL`, `FDIV`를 쓰며, 비교는 정수와 같은 `Scc`, `Bcc`입니다. 정수 값은 그대로 부동소수점 값이 되므로 정수에서 부동소수점으로 바꾸는 명령은 없습니다.
 
 각 명령에는 즉시값 형태(`ADDI`, `ADDUI` 등)도 있습니다. 부호가 섞인 비교는 C 규칙에 따라 컴파일러가 먼저 한쪽을 변환합니다.
 

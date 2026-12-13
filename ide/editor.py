@@ -1,9 +1,9 @@
-"""Code editor of the IDE, written in the DSL of tools/dsl.py. See ide.md."""
+"""Code editor of the IDE, written in the DSL of entry/dsl.py. See ide.md."""
 
 import os
 import sys
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "entry"))
 from dsl import Array, push, pop, insert, remove, strlen, char_at, substr, concat, index_of, code_of, char_of, length  # noqa: E402,F401
 
 # ---------------------------------------------------------------------------

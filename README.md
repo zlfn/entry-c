@@ -14,20 +14,21 @@
 
 | 경로 | 내용 |
 |---|---|
-| `compiler/cc.py` | DSL로 쓴 C 컴파일러 |
+| `build.py` | 엔트리 작품 생성기 |
+| `compiler/cc.py`, `compiler/ccref.py` | DSL로 쓴 C 컴파일러와, 파이썬으로 실행하는 레퍼런스 컴파일러 |
 | `lib/` | 표준 헤더(`lib/include`)와 C 라이브러리 소스 |
 | `ide/editor.py` | DSL로 쓴 IDE 편집기 |
-| `tools/build_entryc.py` | 엔트리 작품 생성기 |
-| `tools/ccref.py`, `tools/risa.py` | 레퍼런스 컴파일러와 레퍼런스 VM |
-| `tools/test_all.sh` | 전체 테스트 |
-| `tests/` | C 테스트(`tests/c`)와 어셈블리 테스트 |
+| `vm/isa.py`, `vm/asm.py`, `vm/vmref.py` | 명령 표, 어셈블러, 레퍼런스 VM |
+| `vm/blocks.py` | Entry VM 블록 생성기 |
+| `entry/` | DSL 변환기(`dsl.py`), 엔트리 작품 JSON 생성(`entgen.py`), 엔트리 부동소수점 계산(`entryfloat.py`) |
+| `tests/` | C 테스트(`tests/c`), 어셈블리 테스트(`tests/asm`), 전체 테스트(`tests/test_all.sh`) |
 
 ## 사용법
 
 entry-c 작품은 다음과 같이 빌드합니다.
 
 ```bash
-python3 tools/build_entryc.py -o build/entry-c.ent
+python3 build.py -o build/entry-c.ent
 ```
 
 ## 테스트
@@ -44,5 +45,5 @@ python3 tools/build_entryc.py -o build/entry-c.ent
 2. 브라우저는 Playwright가 받아 둔 Chromium(`~/.cache/ms-playwright/chromium-*/chrome-linux64/chrome`)을 기본으로 씁니다. 다른 브라우저를 쓰려면 `CHROME_PATH`로 지정합니다.
 3. 전체 테스트를 실행합니다. 레퍼런스 VM과 레퍼런스 컴파일러를 검사한 뒤, 어셈블리 테스트와 C 테스트를 엔트리 블록에서 실행합니다.
    ```bash
-   ENTRYJS=~/src/entryjs tools/test_all.sh
+   ENTRYJS=~/src/entryjs tests/test_all.sh
    ```
