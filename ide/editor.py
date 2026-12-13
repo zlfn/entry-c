@@ -9,13 +9,12 @@ from dsl import Array, push, pop, insert, remove, strlen, char_at, substr, conca
 # ---------------------------------------------------------------------------
 # Constants
 
-ROWS = 12             # visible lines
+ROWS, TALL_ROWS = 12, 17   # visible lines, and with the output pane folded
 COLS = 78             # visible columns
 FONT_SIZE = 11
 LINE_HEIGHT = 13      # font size + 2
 CODE_X = -205         # stage x of the first column
 CODE_Y = 111          # stage y of the top of the first line
-TRACK = ROWS * LINE_HEIGHT
 BAR_X = 231           # stage x of the scroll bar's left edge
 THUMB_HEIGHT = 24
 HIDDEN_Y = 1000       # y of the scroll bar thumb when every line fits
@@ -42,6 +41,7 @@ K_SHIFT = 500         # added to a cursor key pressed with shift
 K_PRESS, K_DRAG, K_BAR = 2000, 2001, 2002
 # keys pressed with ctrl
 K_SELECT_ALL, K_COPY, K_CUT, K_PASTE, K_SCROLL_UP, K_SCROLL_DOWN = 3001, 3002, 3003, 3004, 3005, 3006
+K_ROWS = 4000         # K_ROWS + n: show n lines
 
 TYPE_WORDS = "|int|char|void|short|long|signed|unsigned|float|double|struct|union|enum|const|volatile" \
              "|static|extern|auto|register|typedef|inline|restrict|_Bool|"
@@ -72,6 +72,7 @@ row = 1               # cursor line, 1-based
 col = 0               # characters before the cursor
 want_col = 0          # column kept while moving up and down
 top = 1               # first visible line
+rows = ROWS           # visible lines
 left = 0              # columns scrolled out on the left
 redraw = 0            # 1: layers and gutter must be redrawn
 follow = 1            # 1: scroll so that the cursor is visible
@@ -389,8 +390,8 @@ def move_to_point(x, y, margin):
     c = left + ((x - CODE_X) * 4 + 11) // 22
     if r < top - margin:
         r = top - margin
-    if r > top + ROWS - 1 + margin:
-        r = top + ROWS - 1 + margin
+    if r > top + rows - 1 + margin:
+        r = top + rows - 1 + margin
     if c > left + COLS + margin:
         c = left + COLS + margin
     if c < left - margin:
@@ -418,7 +419,7 @@ def drag(x, y):
 
 
 def max_top():
-    m = length(source) - ROWS + 1
+    m = length(source) - rows + 1
     if m < 1:
         return 1
     return m
@@ -427,7 +428,8 @@ def max_top():
 def scroll_bar(y):
     global top, follow, redraw
     m = max_top()
-    top = 1 + ((CODE_Y - THUMB_HEIGHT // 2 - y) * (m - 1) * 2 + TRACK - THUMB_HEIGHT) // ((TRACK - THUMB_HEIGHT) * 2)
+    t = rows * LINE_HEIGHT - THUMB_HEIGHT
+    top = 1 + ((CODE_Y - THUMB_HEIGHT // 2 - y) * (m - 1) * 2 + t) // (t * 2)
     follow = 0
     redraw = 1
 
@@ -585,9 +587,9 @@ def move_key(k):
     elif k == K_DOWN:
         move_to_row(row + 1)
     elif k == K_PAGE_UP:
-        move_to_row(row - ROWS)
+        move_to_row(row - rows)
     elif k == K_PAGE_DOWN:
-        move_to_row(row + ROWS)
+        move_to_row(row + rows)
     else:
         want_col = col
     if extend == 1 and row == sel_row and col == sel_col:
@@ -634,8 +636,8 @@ def scroll():
         if row < top:
             top = row
             redraw = 1
-        if row >= top + ROWS:
-            top = row - ROWS + 1
+        if row >= top + rows:
+            top = row - rows + 1
             redraw = 1
         if col < left:
             left = col
@@ -657,7 +659,7 @@ def draw_layers():
     while k <= NL:
         t = ""
         i = 0
-        while i < ROWS:
+        while i < rows:
             r = top + i
             if i > 0:
                 t = concat(t, "\n")
@@ -674,7 +676,7 @@ def draw_layers():
         k += 1
     t = ""
     i = 0
-    while i < ROWS:
+    while i < rows:
         r = top + i
         if i > 0:
             t = concat(t, "\n")
@@ -686,7 +688,7 @@ def draw_layers():
     y = HIDDEN_Y
     m = max_top()
     if m > 1:
-        y = CODE_Y - THUMB_HEIGHT // 2 - (TRACK - THUMB_HEIGHT) * (top - 1) // (m - 1)
+        y = CODE_Y - THUMB_HEIGHT // 2 - (rows * LINE_HEIGHT - THUMB_HEIGHT) * (top - 1) // (m - 1)
     view[V_THUMB] = y
     view_dirty[V_THUMB] = 1
 
@@ -696,7 +698,7 @@ def draw_selection():
     sel_order()
     t = ""
     i = 0
-    while i < ROWS:
+    while i < rows:
         r = top + i
         if i > 0:
             t = concat(t, "\n")
@@ -727,9 +729,9 @@ def draw_cursor():
     t = ""
     i = top
     shown = 1
-    if row < top or row >= top + ROWS or col < left or col > left + COLS:
+    if row < top or row >= top + rows or col < left or col > left + COLS:
         shown = 0
-    while i < top + ROWS - 1:
+    while i < top + rows - 1:
         if i == row and shown == 1:
             p = head(PAD, col - left)
             t = concat(concat(t, p), CURSOR)
@@ -778,7 +780,7 @@ def setup():
 
 def update():
     """Apply the queued keys and mouse events, and redraw what changed."""
-    global redraw
+    global redraw, rows, follow
     if ready == 0:
         setup()
     while length(keys) > 0:
@@ -795,6 +797,10 @@ def update():
                 drag(x, y)
             else:
                 scroll_bar(y)
+        elif k > K_ROWS:
+            rows = k - K_ROWS
+            follow = 0
+            redraw = 1
         else:
             handle(k)
     scroll()
