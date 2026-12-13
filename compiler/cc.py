@@ -239,6 +239,12 @@ faddr_at = Array("faddr_at", 2000, 0)        # LI instructions holding a functio
 # lexer state
 nlines = 0
 lno = 0
+tsuffix_u = 0  # 1 when the last number token had a u suffix
+init_pend = 0  # 1 when the current descriptor already holds the next initializer value
+asg_result = 0  # 1 when the descriptor holds an assignment result in a local
+painted = 0  # 1 while lexing a name marked with '`' (not to be expanded again)
+ln = 0       # line number shown for the current logical line (#line moves it away from lno)
+lshift = 0
 line = ""
 llen = 0
 lpos = 1
@@ -303,6 +309,11 @@ ndfix = 0
 nfaddr = 0
 pending_name = ""            # member name a designator still has to find inside an anonymous member
 last_knr = 0                 # 1 when the last parameter list was an identifier list
+decl_depth = 0
+own_set = 0                  # the parameter list right after the declared name (that of a definition)
+own_pbase = 0
+own_np = 0
+own_knr = 0
 nanon = 0
 init_bits = 0                # bit-field code of the member being initialized, or 0
 # switch and goto
@@ -506,7 +517,7 @@ def pop_input():
 
 def next_line():
     """Move to the next line of input; returns 0 at the end of the source."""
-    global lno, line, llen, lpos, hline, at_bol
+    global lno, line, llen, lpos, hline, at_bol, ln
     while True:
         if in_kind == IN_MACRO:
             pop_input()
@@ -533,6 +544,7 @@ def next_line():
             llen = 0
             return 0
         text = physical_line(lno)
+        ln = lno + lshift
         n = strlen(text)
         while n > 0 and lno < nlines and code_of(char_at(text, n)) == 92:
             if n == 1:
@@ -605,7 +617,7 @@ def find_macro(name):
 def directive():
     """lpos is at '#' (or '%:') at the start of a line."""
     global lpos, cond_depth, tline
-    tline = lno
+    tline = ln
     if code_of(char_at(line, lpos)) == 37:
         lpos += 1
     lpos += 1
@@ -765,6 +777,27 @@ def pp_defined_name():
     return 0
 
 
+def pp_widen():
+    """In #if, a number has type intmax_t or uintmax_t (long long here)."""
+    global ev, ea, et, tsuffix_u
+    w = is_wide(et)
+    if w == 1:
+        if tsuffix_u == 0 and ea <= INT_MAX:
+            et = TY_LLONG
+    elif ty_kind[et] == TK_UINT and tsuffix_u == 1:
+        ea = 0
+        et = TY_ULLONG
+    else:
+        ea = 0
+        if ev < 0:
+            ea = TWO32 - 1
+        v = to_u(ev)
+        ev = v
+        et = TY_LLONG
+    tsuffix_u = 0
+    return 0
+
+
 def pp_eval():
     """Evaluates the rest of the line as the expression of #if or #elif; returns 1 if it is not 0."""
     global pp_mode, ek, ev, ea, eb, eimm, et, top, lpos
@@ -803,7 +836,7 @@ def pp_eval():
 
 
 def line_directive():
-    global lpos, lno
+    global lpos, lshift
     skip_blanks()
     n = 0
     e = lpos
@@ -814,7 +847,7 @@ def line_directive():
         error("#line expects a line number")
     lpos = llen + 1
     if in_kind == IN_SOURCE:
-        lno = n - 1
+        lshift = n - lno - 1
 
 
 def include_header(h):
@@ -991,7 +1024,9 @@ def collect_args():
                 cur = concat(cur, substr(line, start, llen))
             cur = concat(cur, " ")
             if in_kind == IN_MACRO:
-                error("unterminated macro call")
+                pop_input()
+                start = lpos
+                continue
             more = next_line()
             if more == 0:
                 error("unterminated macro call")
@@ -1058,6 +1093,21 @@ def stringify(t):
     i = 1
     while i <= n:
         c = code_of(char_at(u, i))
+        if q == 0 and c == 96:
+            i += 1
+            continue
+        if q == 0 and c == 47 and i < n and code_of(char_at(u, i + 1)) == 47:
+            break
+        if q == 0 and c == 47 and i < n and code_of(char_at(u, i + 1)) == 42:
+            i += 2
+            while i < n and (code_of(char_at(u, i)) != 42 or code_of(char_at(u, i + 1)) != 47):
+                i += 1
+            i += 2
+            if code_of(char_at(out, strlen(out))) != 32:
+                out = concat(out, " ")
+            while i <= n and char_class[code_of(char_at(u, i)) + 1] == CL_SPACE:
+                i += 1
+            continue
         if q == 0 and char_class[c + 1] == CL_SPACE:
             out = concat(out, " ")
             while i <= n and char_class[code_of(char_at(u, i)) + 1] == CL_SPACE:
@@ -1077,6 +1127,9 @@ def stringify(t):
         elif q != 0 and c == q:
             q = 0
         i += 1
+    n = strlen(out)
+    if n > 1 and code_of(char_at(out, n)) == 32:
+        out = substr(out, 1, n - 1)
     return concat(out, "\"")
 
 
@@ -1172,6 +1225,7 @@ def substitute(m, base):
             pf = paste_follows(body, j)
             if raw == 1 or pf == 1:
                 t = trim(arg_text[base + a])
+                t = unpainted(t)
             else:
                 t = expand_text(arg_text[base + a])
             out = concat(out, t)
@@ -1212,16 +1266,28 @@ def expand_text(t):
                 i += 1
             continue
         if k != CL_ALPHA:
+            if c == 96:
+                i = word_after(t, i + 1)
+                continue
             i += 1
             continue
-        j = i
-        while j <= n:
-            k = char_class[code_of(char_at(t, j)) + 1]
-            if k != CL_ALPHA and k != CL_DIGIT:
-                break
-            j += 1
+        j = word_after(t, i)
+        if j - i == 8 and index_of(substr(t, i, j - 1), "__LINE__") == 1:
+            if i > start:
+                out = concat(out, substr(t, start, i - 1))
+            out = concat(out, concat("", ln))
+            start = j
+            i = j
+            continue
         m = find_macro(substr(t, i, j - 1))
-        if m == 0 or mac_active[m] == 1:
+        if m > 0 and mac_active[m] == 1:
+            if i > start:
+                out = concat(out, substr(t, start, i - 1))
+            out = concat(out, "`")
+            start = i
+            i = j
+            continue
+        if m == 0:
             i = j
             continue
         r = ""
@@ -1244,12 +1310,74 @@ def expand_text(t):
         mac_active[m] = 0
         if i > start:
             out = concat(out, substr(t, start, i - 1))
+        f = trailing_call(r, m, t, e)
+        if f > 0:
+            if f > 1:
+                out = concat(out, substr(r, 1, f - 1))
+            t = concat(substr(r, f, strlen(r)), substr(t, e, n))
+            n = strlen(t)
+            start = 1
+            i = 1
+            continue
         out = concat(out, r)
         start = e
         i = e
     if start <= n:
         out = concat(out, substr(t, start, n))
     return out
+
+
+def unpainted(t):
+    """t without the '`' marks of names that are not to be expanded again."""
+    out = ""
+    while True:
+        p = index_of(t, "`")
+        if p == 0:
+            return concat(out, t)
+        if p > 1:
+            out = concat(out, substr(t, 1, p - 1))
+        if p == strlen(t):
+            return out
+        t = substr(t, p + 1, strlen(t))
+
+
+def word_after(t, i):
+    """End (exclusive) of the identifier characters of t from i."""
+    n = strlen(t)
+    while i <= n:
+        k = char_class[code_of(char_at(t, i)) + 1]
+        if k != CL_ALPHA and k != CL_DIGIT:
+            return i
+        i += 1
+    return i
+
+
+def trailing_call(r, m, t, e):
+    """If the expansion r of macro m ends in the name of another function-like macro and '(' follows at t[e], the
+    position of that name in r, else 0."""
+    b = strlen(r)
+    while b > 0 and char_class[code_of(char_at(r, b)) + 1] == CL_SPACE:
+        b -= 1
+    a = b
+    while a > 0:
+        k = char_class[code_of(char_at(r, a)) + 1]
+        if k != CL_ALPHA and k != CL_DIGIT:
+            break
+        a -= 1
+    a += 1
+    if a > b or char_class[code_of(char_at(r, a)) + 1] != CL_ALPHA:
+        return 0
+    if a > 1 and code_of(char_at(r, a - 1)) == 96:
+        return 0
+    f = find_macro(substr(r, a, b))
+    if f == 0 or f == m or mac_np[f] < 0:
+        return 0
+    n = strlen(t)
+    while e <= n and char_class[code_of(char_at(t, e)) + 1] == CL_SPACE:
+        e += 1
+    if e > n or code_of(char_at(t, e)) != 40:
+        return 0
+    return a
 
 
 def text_args(t, p):
@@ -1301,12 +1429,10 @@ def expand_macro(m):
         else:
             push_input(mac_body[m], IN_MACRO, m)
         return 1
-    p = lpos
-    while p <= llen and char_class[code_of(char_at(line, p)) + 1] == CL_SPACE:
-        p += 1
-    if code_of(char_at(line, p)) != 40:
+    more = skip_space()
+    if more == 0 or code_of(char_at(line, lpos)) != 40:
         return 0
-    lpos = p + 1
+    lpos += 1
     n = collect_args()
     text = call_macro(m, n)
     push_input(text, IN_MACRO, m)
@@ -1364,6 +1490,9 @@ def skip_space():
                 return 0
             if lazy_depth > 0 and depth == lazy_depth:
                 return 0
+            if pp_mode == 1:
+                pop_input()
+                continue
             more = next_line()
             if more == 0:
                 return 0
@@ -1604,7 +1733,7 @@ def add_digit(base, d):
 
 
 def lex_number():
-    global lpos, tok, tval, tunsigned, tfloat, twide, thi, nlo, nhi
+    global lpos, tok, tval, tunsigned, tfloat, twide, thi, nlo, nhi, tsuffix_u
     base = 10
     tfloat = 0
     nlo = 0
@@ -1657,6 +1786,7 @@ def lex_number():
     w = 0
     if nl >= 2:
         w = 1
+    tsuffix_u = u
     if nhi > 0 or nlo > INT_MAX:
         if u == 0 and base != 10 and nhi == 0:
             u = 1
@@ -1712,7 +1842,7 @@ def lex_word():
                 char_constant(enc)
                 return 0
     name = substr(line, start, lpos - 1)
-    if nmacro > 0 and lazy_depth == 0:
+    if nmacro > 0 and lazy_depth == 0 and painted == 0:
         m = find_macro(name)
         if m > 0 and mac_active[m] == 0:
             expanded = expand_macro(m)
@@ -1729,7 +1859,7 @@ def lex_word():
         return 0
     if n == 8 and index_of(name, "__LINE__") == 1:
         tok = T_NUM
-        tval = lno
+        tval = ln
         tunsigned = 0
         twide = 0
         return 0
@@ -1895,9 +2025,17 @@ def char_constant(enc):
     lpos += 1
     if c == 92:
         c = lex_escape()
+    while enc == 0 and code_of(char_at(line, lpos)) != 39 and lpos <= llen:
+        d = code_of(char_at(line, lpos))
+        lpos += 1
+        if d == 92:
+            d = lex_escape()
+        c = (c % 16777216) * 256 + d % 256
     if code_of(char_at(line, lpos)) != 39:
         error("missing terminating ' character")
     lpos += 1
+    if c > INT_MAX:
+        c = c - TWO32
     if enc == 2 and c > 65535:
         error("character constant too large for its type")
     tok = T_NUM
@@ -2004,9 +2142,9 @@ def lex_operator(c):
 
 
 def next_token():
-    global tok, tval, tline, lpos, at_bol, tunsigned, tfloat, twide
+    global tok, tval, tline, lpos, at_bol, tunsigned, tfloat, twide, painted
     more = skip_space()
-    tline = lno
+    tline = ln
     if more == 0:
         tok = T_EOF
         return 0
@@ -2026,6 +2164,12 @@ def next_token():
         return 0
     if c == 39:
         char_constant(0)
+        return 0
+    if c == 96 and char_class[code_of(char_at(line, lpos + 1)) + 1] == CL_ALPHA:
+        lpos += 1
+        painted = 1
+        expanded = lex_word()
+        painted = 0
         return 0
     if c == 0 or c == 127:
         error("stray character in program")
@@ -2057,6 +2201,11 @@ def paren_starts_declarator():
     if is_spec[t + 1] == 1:
         return 0
     m = find_macro(name)
+    if m > 0 and mac_np[m] >= 0:
+        while char_class[code_of(char_at(line, q)) + 1] == CL_SPACE and q <= llen:
+            q += 1
+        if code_of(char_at(line, q)) != 40:
+            m = 0
     if m > 0 or (q - p == 17 and index_of(name, "__builtin_va_list") == 1):
         return 0
     tt = typedef_type(name)
@@ -2454,6 +2603,11 @@ def record_body(t):
     unit_off = 0
     flex = 0
     while tok != 125:
+        if tok == T_ID:
+            sa = same_word(tval, "_Static_assert")
+            if sa == 1:
+                static_assert()
+                continue
         sd = starts_decl()
         if sd == 0:
             error("expected a member declaration")
@@ -2835,7 +2989,10 @@ def parameter_list():
 
 def declarator():
     """Parses a (possibly abstract) declarator, appends its type operations to dop and returns the name."""
-    global ndop
+    global ndop, decl_depth, own_set, own_pbase, own_np, own_knr, last_pbase, last_np, last_knr
+    if decl_depth == 0:
+        own_set = 0
+    decl_depth += 1
     nptr = 0
     while tok == 42 or tok == K_CONST or tok == K_VOLATILE or tok == K_RESTRICT:
         if tok == 42:
@@ -2843,8 +3000,10 @@ def declarator():
         next_token()
     name = ""
     inner_start = ndop
+    direct = 0
     if tok == T_ID:
         name = tval
+        direct = 1
         next_token()
     elif tok == 40:
         nested = paren_starts_declarator()
@@ -2875,8 +3034,14 @@ def declarator():
             dop_kind[ndop] = D_FUNC
             dop_arg[ndop] = np
             dop_pool[ndop] = last_pool
+            if direct == 1 and own_set == 0 and plist_depth == 0:
+                own_set = 1
+                own_pbase = last_pbase
+                own_np = last_np
+                own_knr = last_knr
         else:
             break
+        direct = 0
     # application order: pointers, suffixes from right to left, then the nested declarator
     k = 0
     i = 1
@@ -2906,6 +3071,11 @@ def declarator():
         dop_pool[inner_start + j] = tmp_pool[j]
         j += 1
     ndop = inner_start + k
+    decl_depth -= 1
+    if decl_depth == 0 and own_set == 1:
+        last_pbase = own_pbase
+        last_np = own_np
+        last_knr = own_knr
     return name
 
 
@@ -3007,13 +3177,33 @@ def free_desc():
             top = ea
 
 
+def static_copy():
+    """An array in temporary registers (a member of a struct returned by a call) copied to static storage, so
+    that its address stays valid while other calls use those registers; the descriptor becomes that address."""
+    global ek, ev, data_end
+    n = ty_size[et]
+    addr = data_end + 1
+    if addr + n > LIST_LIMIT:
+        error("global data does not fit in memory")
+    data_end += n
+    i = 0
+    while i < n:
+        at = emit(OP_SWG, ev + i, 0, addr + i)
+        i += 1
+    ek = E_CONST
+    ev = addr
+    return 0
+
+
 def rvalue():
     """Convert an array or function designator to a pointer to its first element or to itself."""
     global ek, ev, et, top
     k = ty_kind[et]
     if k == TK_ARRAY:
         elem = ty_base[et]
-        if ek == E_LOCAL:
+        if ek == E_LOCAL and ev >= nactive:
+            x = static_copy()
+        elif ek == E_LOCAL:
             ek = E_FRAME
         elif ek == E_GLOBAL:
             ek = E_CONST
@@ -3206,12 +3396,14 @@ def store_wide(dk, dv, da):
 def runtime_call(name, a, an, b, bn):
     """Call the runtime function name with the values in registers a (an words) and b (bn words, 0 for none)."""
     global top
+    if pp_mode == 1:
+        return 0
     s = find_global(name)
     if global_kind[s] == G_LAZY:
         declare_lazy(s)
     fty = global_type[s]
     ret = ty_base[fty]
-    space = 0
+    space = -1
     off = 0
     rr = is_multi(ret)
     if rr == 1:
@@ -3700,6 +3892,28 @@ def farith(t, lk, lv):
     et = TY_DOUBLE
 
 
+def widen_left():
+    """The integer left operand widened to a long long pair above top, so that the right operand below top
+    stays intact."""
+    global ek, ev, et, top
+    k = ty_kind[et]
+    r = to_reg()
+    d = top
+    top += 2
+    if k == TK_UINT or k == TK_BOOL or k == TK_PTR:
+        at = emit(OP_MV, d, r, 0)
+        at = emit(OP_LI, d + 1, 0, 0)
+        et = TY_ULLONG
+    else:
+        at = emit(OP_SRI, d + 1, r, 31)
+        at = emit(OP_ADDUI, d + 1, d + 1, 0)
+        at = emit(OP_ADDUI, d, r, 0)
+        et = TY_LLONG
+    ek = E_PAIR
+    ev = d
+    return 0
+
+
 def convert_left(lk, lv, lh, lt, t):
     """Convert the left operand (lk, lv, lh) of type lt to t; the result is in conv_k, conv_v, conv_h."""
     global ek, ev, ea, eb, eimm, et, conv_k, conv_v, conv_h
@@ -3713,8 +3927,12 @@ def convert_left(lk, lv, lh, lt, t):
     ev = lv
     ea = lh
     et = lt
-    x = convert(t)
     iw = is_wide(t)
+    fw = is_wide(lt)
+    k = ty_kind[lt]
+    if iw == 1 and fw == 0 and lk != E_CONST and k != TK_DOUBLE:
+        x = widen_left()
+    x = convert(t)
     if iw == 1:
         if ek != E_CONST and ek != E_LOCAL:
             r = wide_regs()
@@ -4482,6 +4700,7 @@ def logical(t, prec):
 
 
 def binary(min_prec):
+    global ek, ev, top, asg_result
     x = unary()
     while True:
         prec = 0
@@ -4497,6 +4716,19 @@ def binary(min_prec):
         x = rvalue()
         lh = 0
         iw = is_wide(et)
+        if asg_result == 1 and ek == E_LOCAL:
+            n = top
+            if iw == 1:
+                top += 2
+                at = emit(OP_MV, n, ev, 0)
+                at = emit(OP_MV, n + 1, ev + 1, 0)
+                ek = E_PAIR
+            else:
+                top += 1
+                at = emit(OP_MV, n, ev, 0)
+                ek = E_TEMP
+            ev = n
+        asg_result = 0
         if iw == 1:
             if ek == E_CONST:
                 lh = ea
@@ -4521,6 +4753,8 @@ def call():
     if ek == E_FUNC:
         s = ev
         fty = et
+        if ty_kind[fty] == TK_PTR:
+            fty = ty_base[fty]
     else:
         x = rvalue()
         if ty_kind[et] != TK_PTR or ty_kind[ty_base[et]] != TK_FUNC:
@@ -4531,7 +4765,7 @@ def call():
         variadic_call(s, rt, fty)
         return 0
     ret = ty_base[fty]
-    space = 0
+    space = -1
     off = 0
     rr = is_multi(ret)
     if rr == 1:
@@ -4595,7 +4829,7 @@ def variadic_call(s, rt, fty):
     pool = ty_params[fty]
     ret = ty_base[fty]
     rr = is_multi(ret)
-    space = 0
+    space = -1
     off0 = 0
     if rr == 1:
         space = top
@@ -4639,7 +4873,7 @@ def variadic_call(s, rt, fty):
 
 
 def emit_call(s, rt, base, fty, space):
-    """space: where a struct or union result goes, 0 for other results."""
+    """space: where a struct or union result goes, -1 for other results."""
     global ek, ev, et, top, nfixup
     if s != 0:
         if global_kind[s] == G_SYSCALL:
@@ -4657,7 +4891,7 @@ def emit_call(s, rt, base, fty, space):
     et = ret
     if ty_kind[ret] == TK_VOID:
         ek = E_VOID
-    elif space > 0:
+    elif space >= 0:
         ek = E_LOCAL
         iw = is_wide(ret)
         if iw == 1:
@@ -4669,10 +4903,42 @@ def emit_call(s, rt, base, fty, space):
         ev = base + 2
 
 
+def index_first():
+    """i[p] with the integer i in the current descriptor: *(i + p)."""
+    global ek, ev, ea, et, top
+    lh = 0
+    iw = is_wide(et)
+    if iw == 1:
+        x = convert(TY_INT)
+    if ek != E_CONST and ek != E_LOCAL and ek != E_REG:
+        r = to_reg()
+    lk = ek
+    lv = ev
+    lt = et
+    next_token()
+    x = expression()
+    expect(93, "']'")
+    x = rvalue()
+    if ty_kind[et] != TK_PTR:
+        error("subscripted value is neither array nor pointer")
+    x = binary_op(43, lk, lv, lt, lh)
+    pointee = ty_base[et]
+    r = to_reg()
+    ek = E_DEREF
+    ev = r
+    ea = 0
+    et = pointee
+    return 0
+
+
 def subscript():
     """tok is '['; indexes the current pointer or array."""
     global ek, ev, ea, et, top
     x = rvalue()
+    ii = is_integer(et)
+    if ty_kind[et] != TK_PTR and ii == 1:
+        x = index_first()
+        return 0
     if ty_kind[et] != TK_PTR:
         error("subscripted value is neither array nor pointer")
     elem = ty_base[et]
@@ -4765,7 +5031,8 @@ def string_literal():
 
 
 def primary():
-    global ek, ev, ea, et
+    global ek, ev, ea, et, asg_result
+    asg_result = 0
     if tok == T_NUM:
         ek = E_CONST
         ev = tval
@@ -4779,6 +5046,8 @@ def primary():
             if tunsigned == 1:
                 et = TY_ULLONG
             ea = thi
+        if pp_mode == 1 and tfloat == 0:
+            x = pp_widen()
         next_token()
         return 0
     if tok == T_STR:
@@ -5018,7 +5287,7 @@ def fincrement(delta, postfix):
 
 def increment(delta, postfix):
     """++/-- on the lvalue in the current descriptor."""
-    global ek, ev, et, top
+    global ek, ev, et, top, asg_result
     check_lvalue()
     if ty_kind[et] == TK_DOUBLE:
         fincrement(delta, postfix)
@@ -5059,10 +5328,15 @@ def increment(delta, postfix):
             top += 1
             at = emit(OP_MV, t, ev, 0)
             at = emit(add, ev, ev, step)
+            if ty_kind[et] == TK_BOOL:
+                at = emit(OP_SNEI, ev, ev, 0)
             ek = E_TEMP
             ev = t
         else:
             at = emit(add, ev, ev, step)
+            if ty_kind[et] == TK_BOOL:
+                at = emit(OP_SNEI, ev, ev, 0)
+            asg_result = 1
         return 0
     lk = ek
     lv = ev
@@ -5071,6 +5345,8 @@ def increment(delta, postfix):
     u = top
     top += 1
     at = emit(add, u, t, step)
+    if ty_kind[et] == TK_BOOL:
+        at = emit(OP_SNEI, u, u, 0)
     if lk == E_GLOBAL:
         at = emit(OP_SWG, u, 0, lv)
     else:
@@ -5251,7 +5527,11 @@ def unary():
         sc = is_scalar(et)
         if t != 33 and sc == 0:
             error("invalid operand to unary operator")
+        if t != 33 and ty_kind[et] == TK_PTR:
+            error("invalid operand to unary operator")
         if t == 43:
+            if ty_kind[et] == TK_CHAR or ty_kind[et] == TK_BOOL:
+                et = TY_INT
             return 0
         if t != 33 and ty_kind[et] == TK_PTR:
             error("invalid operand to unary operator")
@@ -5352,8 +5632,12 @@ def conditional():
     j = jump_if(0)
     d = top
     top = d + 2
-    x = assign_expr()
+    a1 = length(op)
+    x = expression()
     x = rvalue()
+    pure1 = 0
+    if length(op) == a1:
+        pure1 = 1
     rt = et
     k1 = ek
     v1 = ev
@@ -5371,6 +5655,8 @@ def conditional():
         return 0
     rec = is_record(rt)
     if rec == 1:
+        if top < d + ty_size[rt]:
+            top = d + ty_size[rt]
         copy_record(E_LOCAL, d, 0)
         top = d + ty_size[rt]
         k = emit(OP_J, 0, 0, 0)
@@ -5392,8 +5678,14 @@ def conditional():
     k = emit(OP_J, 0, 0, 0)
     patch(j, length(op) + 1)
     expect(58, "':'")
+    a2 = length(op)
     x = conditional()
     x = rvalue()
+    fold = 0
+    if cc == 1 and cv != 0 and k1 == E_CONST and pure1 == 1:
+        fold = 1
+    if cc == 1 and cv == 0 and ek == E_CONST and length(op) == a2:
+        fold = 1
     st = et
     k2 = ek
     v2 = ev
@@ -5407,7 +5699,7 @@ def conditional():
         if fa_ == 1 and fb_ == 1:
             ct = arith_type(rt, st)
         wc = is_wide(ct)
-        if cc == 1 and k1 == E_CONST and k2 == E_CONST:
+        if fold == 1:
             truncate_code(code_len)
             top = d
             ek = E_CONST
@@ -5446,40 +5738,54 @@ def conditional():
     move_to(d)
     top = d + 1
     patch(k, length(op) + 1)
-    ia = is_integer(rt)
-    ib = is_integer(st)
+    ct = cond_type(rt, k1, v1, st, k2, v2)
     uns = 0
-    if ia == 1 and ib == 1 and ty_kind[rt] != ty_kind[st]:
-        if ty_kind[rt] == TK_UINT or ty_kind[st] == TK_UINT:
-            uns = 1
-    fa_ = is_arith(rt)
-    fb_ = is_arith(st)
-    if fa_ == 1 and fb_ == 1 and (ty_kind[rt] == TK_DOUBLE or ty_kind[st] == TK_DOUBLE):
-        uns = 0
-        rt = TY_DOUBLE
-    if cc == 1 and k1 == E_CONST and k2 == E_CONST:
+    if ty_kind[ct] == TK_UINT and (ty_kind[rt] != TK_UINT or ty_kind[st] != TK_UINT):
+        uns = 1
+    if fold == 1:
         truncate_code(code_len)
         top = d
         ek = E_CONST
         ev = v2
         if cv != 0:
             ev = v1
-        et = rt
+        et = ct
         if uns == 1:
             v = to_u(ev)
             ev = v
-            et = TY_UINT
         return 0
     if uns == 1:
         at = emit(OP_ADDUI, d, d, 0)
-        rt = TY_UINT
     ek = E_TEMP
     ev = d
-    et = rt
+    et = ct
+
+
+def cond_type(a, ka, va, b, kb, vb):
+    """Type of c ? x : y for operands of types a and b; (ka, va), (kb, vb) tell null pointer constants."""
+    fa = is_arith(a)
+    fb = is_arith(b)
+    if fa == 1 and fb == 1:
+        return arith_type(a, b)
+    if ty_kind[a] == TK_PTR and ty_kind[b] == TK_PTR:
+        if ty_kind[ty_base[a]] == TK_VOID and ka == E_CONST and va == 0:
+            return b
+        if ty_kind[ty_base[b]] == TK_VOID and kb == E_CONST and vb == 0:
+            return a
+        if ty_kind[ty_base[a]] == TK_VOID:
+            return a
+        if ty_kind[ty_base[b]] == TK_VOID:
+            return b
+        return a
+    if ty_kind[a] == TK_PTR:
+        return a
+    if ty_kind[b] == TK_PTR:
+        return b
+    return a
 
 
 def assign_expr():
-    global ek, ev, ea, eb, et, top
+    global ek, ev, ea, eb, et, top, asg_result
     x = conditional()
     t = tok
     if t != 61 and (t < T_ADDA or t > T_SHRA):
@@ -5557,10 +5863,12 @@ def assign_expr():
             ek = E_LOCAL
             ev = lv
         et = lt
+        asg_result = 1
         return 0
     x = convert(lt)
     x = store(lk, lv, la)
     et = lt
+    asg_result = 1
     return 0
 
 
@@ -5817,9 +6125,12 @@ def buf_field(off, v):
 
 def init_put_value(t, off):
     """Initializer expression for the object of type t at offset off (it_kind IT_REG or IT_MEM)."""
-    global top, init_bits
+    global top, init_bits, init_pend
     saved = top
-    x = assign_expr()
+    if init_pend == 1:
+        init_pend = 0
+    else:
+        x = assign_expr()
     rec = is_record(t)
     if rec == 1:
         x = rvalue()
@@ -5878,32 +6189,9 @@ def init_string(t, off):
     return count
 
 
-def record_value_follows(t):
-    """1 if tok is a name whose value (or call result) has the struct or union type t."""
-    if tok != T_ID:
-        return 0
-    vt = 0
-    l = find_local(tval)
-    if l > 0:
-        if local_kind[l] == L_VAR:
-            vt = local_type[l]
-        elif local_kind[l] == L_GLOBAL:
-            vt = global_type[local_reg[l]]
-    else:
-        g = find_global(tval)
-        if g > 0:
-            if global_kind[g] == G_VAR:
-                vt = global_type[g]
-            elif global_kind[g] == G_FUNC:
-                vt = ty_base[global_type[g]]
-    if vt == t:
-        return 1
-    return 0
-
-
 def init_value(t, off):
     """Initializer for the subobject of type t at offset off; returns the element count."""
-    global top
+    global top, init_pend
     ca = is_char_array(t)
     ag = is_aggregate(t)
     if tok == 123:
@@ -5932,8 +6220,13 @@ def init_value(t, off):
     if ag == 1:
         rec = is_record(t)
         if rec == 1 and (it_kind == IT_REG or it_kind == IT_MEM):
-            rv = record_value_follows(t)
-            if rv == 1:
+            if init_pend == 0:
+                if it_kind == IT_REG and top < it_base + off + ty_size[t]:
+                    top = it_base + off + ty_size[t]
+                x = assign_expr()
+                x = rvalue()
+                init_pend = 1
+            if et == t:
                 init_put_value(t, off)
                 return 1
         c = init_agg(t, off, 0)
@@ -5996,7 +6289,9 @@ def init_agg(t, off, mode):
         des = 0
         if tok == 91 or tok == 46 or strlen(pending_name) > 0:
             des = 1
-        if tok == 125 or (des == 1 and mode == 0):
+        if init_pend == 1:
+            des = 0
+        elif tok == 125 or (des == 1 and mode == 0):
             if sep == 1 and mode != 1:
                 comma_eaten = 1
             break
@@ -6146,9 +6441,7 @@ def declaration():
             add_local(name, s, t)
             local_kind[nlocal] = L_GLOBAL
         elif st == S_STATIC:
-            s = global_variable(concat(".", name), t)
-            add_local(name, s, global_type[s])
-            local_kind[nlocal] = L_GLOBAL
+            s = global_variable(concat(".", name), t, name)
         else:
             if ty_kind[t] == TK_VOID:
                 error(concat("variable has void type: ", name))
@@ -6162,6 +6455,7 @@ def declaration():
             if sized == 1:
                 nactive = r + ty_size[t]
                 top = nactive
+                add_local(name, r, t)
             if tok == 61:
                 next_token()
                 if sized == 0:
@@ -6173,7 +6467,8 @@ def declaration():
                 error(concat("array size missing in ", name))
             nactive = r + ty_size[t]
             top = nactive
-            add_local(name, r, t)
+            if sized == 0:
+                add_local(name, r, t)
         if tok != 44:
             break
         next_token()
@@ -6511,6 +6806,20 @@ def switch_statement():
 # External declarations
 
 
+def main_args(r):
+    """main(argc, argv) gets argc = 1 and argv = {"", NULL}; argv is in register r."""
+    global data_end
+    addr = data_end + 1
+    if addr + 3 > LIST_LIMIT:
+        error("global data does not fit in memory: argv")
+    data_end += 3
+    mem[addr] = addr + 2
+    mem[addr + 1] = 0
+    mem[addr + 2] = 0
+    at = emit(OP_LI, 0, 0, 1)
+    at = emit(OP_LI, r, 0, addr)
+
+
 def function_body(s, t):
     """tok is '{' of the definition of function s with type t."""
     global nactive, top, return_type, frame_size, in_func, label_names, nlabel, ngoto, tline, cur_func
@@ -6545,6 +6854,8 @@ def function_body(s, t):
         nactive += 1
     top = nactive
     frame_size = nactive
+    if last_np >= 2 and lib_info[3] == 0 and strlen(cur_func) == 4 and index_of(cur_func, "main") == 1:
+        main_args(ty_size[param_type[last_pbase + 1]])
     in_func = 1
     label_names = ""
     nlabel = 0
@@ -6577,14 +6888,17 @@ def copy_init(addr, size):
         i += 1
 
 
-def global_variable(name, t):
-    """Allocates a new object with static storage duration, with its initializer if one follows."""
-    global data_end
+def global_variable(name, t, alias):
+    """Allocates a new object with static storage duration, with its initializer if one follows; alias, if not
+    empty, is the block scope name of a static local. The name is in scope in its own initializer."""
     if ty_kind[t] == TK_VOID:
         error(concat("variable has void type: ", name))
     ir = is_record(t)
     if ir == 1 and ty_len[t] < 0:
         error(concat("storage size isn't known: ", name))
+    s = 0
+    if ty_kind[t] != TK_ARRAY or ty_len[t] >= 0:
+        s = new_static(name, t, alias)
     init = 0
     if tok == 61:
         next_token()
@@ -6594,14 +6908,24 @@ def global_variable(name, t):
         init = 1
     elif ty_kind[t] == TK_ARRAY and ty_len[t] < 0:
         error(concat("array size missing in ", name))
+    if s == 0:
+        s = new_static(name, t, alias)
+    if init == 1:
+        copy_init(global_value[s], ty_size[t])
+    global_init[s] = init
+    return s
+
+
+def new_static(name, t, alias):
+    global data_end
     addr = data_end + 1
     if addr + ty_size[t] > LIST_LIMIT:
         error(concat("global data does not fit in memory: ", name))
-    if init == 1:
-        copy_init(addr, ty_size[t])
     data_end += ty_size[t]
     s = add_global(name, G_VAR, addr, t)
-    global_init[s] = init
+    if strlen(alias) > 0:
+        add_local(alias, s, t)
+        local_kind[nlocal] = L_GLOBAL
     return s
 
 
@@ -6614,7 +6938,7 @@ def file_variable(s, name, t, st):
                 s = add_global(name, G_VAR, v, t)
                 global_init[s] = 1
                 return s
-        s = global_variable(name, t)
+        s = global_variable(name, t, "")
         return s
     if global_kind[s] != G_VAR:
         error(concat(name, " redeclared as a different kind of symbol"))
@@ -6838,7 +7162,7 @@ def reset():
 
 
 def compile():
-    global nlines, lno, data_end
+    global nlines, lno, data_end, ln, lshift
     reset()
     data_end = lib_info[2]
     init_tables()
@@ -6852,6 +7176,8 @@ def compile():
     s = add_global("__sbrk", G_SYSCALL, SYS_MALLOC, f)
     nlines = length(source)
     lno = 0
+    ln = 0
+    lshift = 0
     include_header(1)
     if length(op) == 0:
         at = emit(OP_CALL, 0, 0, 0)
@@ -6869,6 +7195,18 @@ def compile():
     while i <= ndfix:
         link_symbol(dfix_sym[i])
         i += 1
+    xs = 0
+    if lib_info[3] == 0:
+        s = find_global("atexit")
+        if s > 0 and global_value[s] < 0:
+            xs = find_global("exit")
+            if xs == 0:
+                f = function_returning(TY_VOID, 1)
+                xs = add_global("exit", G_FUNC, 0, f)
+            if global_kind[xs] == G_LAZY:
+                global_kind[xs] = G_FUNC
+                global_value[xs] = 0
+            link_symbol(xs)
     place_library()
     i = 1
     while i <= nfixup:
@@ -6891,4 +7229,10 @@ def compile():
         if s == 0 or global_kind[s] != G_FUNC or global_value[s] == 0:
             error("undefined reference to main")
         fc[1] = global_value[s]
+        if xs > 0:
+            v = global_value[xs]
+            if v < 0:
+                v = lib_pos[0 - v]
+            op[2] = OP_CALL
+            fc[2] = v
     start_program(data_end)

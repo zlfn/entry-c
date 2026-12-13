@@ -46,14 +46,17 @@ long lround(double x) { return (long)round(x); }
 long long llround(double x) { return (long long)round(x); }
 
 double fmod(double x, double y) {
-    double r = fabs(x), ay = fabs(y), s;
-    if (ay == 0)
+    double r = fabs(x), ay = fabs(y), s = ay;
+    if (ay == 0 || r > 1.7976931348623157e308)
         return 0;
-    while (r >= ay) {
-        s = ay;
-        while (s * 2 <= r)
-            s = s * 2;
-        r = r - s;
+    if (ay > 1.7976931348623157e308)
+        return x;
+    while (s * 10 <= r)
+        s = s * 10;
+    while (s >= ay) {
+        while (r >= s)
+            r = r - s;
+        s = s * 0.1;
     }
     return x < 0 ? -r : r;
 }
@@ -75,7 +78,7 @@ double frexp(double x, int *e) {
         return x;
     }
     while (a >= 1) {
-        a = a / 2;
+        a = a * 0.5;
         k++;
     }
     while (a < 0.5) {
@@ -92,7 +95,7 @@ double ldexp(double x, int e) {
         e--;
     }
     while (e < 0 && x != 0) {
-        x = x / 2;
+        x = x * 0.5;
         e++;
     }
     return x;
@@ -104,7 +107,7 @@ double modf(double x, double *ip) {
 }
 
 double sqrt(double x) {
-    double g, s = 1;
+    double g, s = 1, x0 = x;
     int i;
     if (x <= 0) {
         if (x < 0)
@@ -114,24 +117,28 @@ double sqrt(double x) {
     if (x > 1.7976931348623157e308)
         return x;
     while (x >= 4) {
-        x = x / 4;
+        x = x * 0.25;
         s = s * 2;
     }
     while (x < 1) {
         x = x * 4;
-        s = s / 2;
+        s = s * 0.5;
     }
     g = (1 + x) / 2;
     for (i = 0; i < 6; i++)
         g = (g + x / g) / 2;
-    return g * s;
+    g = g * s;
+    s = round(g);
+    return s * s == x0 ? s : g;
 }
 
 double exp(double x) {
     double r, t, s;
     int k, i;
-    if (x > 709.782712893384)
+    if (x > 709.782712893384) {
+        errno = ERANGE;
         return __inf();
+    }
     if (x < -745.2)
         return 0;
     k = (int)(x < 0 ? x * 1.4426950408889634 - 0.5 : x * 1.4426950408889634 + 0.5);
@@ -191,8 +198,15 @@ double log(double x) {
     return 2 * sum + e * 0.6931471803691238 + e * 1.9082149292705877e-10;
 }
 
-double log10(double x) { return log(x) / 2.302585092994046; }
-double log2(double x) { return log(x) / 0.6931471805599453; }
+double log10(double x) {
+    double r = log(x) / 2.302585092994046, n = round(r);
+    return n > -400 && n < 400 && pow(10, n) == x ? n : r;
+}
+
+double log2(double x) {
+    double r = log(x) / 0.6931471805599453, n = round(r);
+    return n > -1100 && n < 1100 && ldexp(1, (int)n) == x ? n : r;
+}
 
 double log1p(double x) {
     double t = x, s = x;
@@ -212,21 +226,37 @@ double pow(double x, double y) {
     int neg = 0;
     if (y == 0)
         return 1;
-    if (x == 0)
-        return y > 0 ? 0 : __inf();
-    if (y == (double)(long long)y && y < 9e18 && y > -9e18) {
+    if (x == 0) {
+        if (y > 0)
+            return 0;
+        errno = ERANGE;
+        return __inf();
+    }
+    if (y < 9e18 && y > -9e18 && y == (double)(long long)y) {
         n = (long long)y;
         if (n < 0) {
             n = -n;
             neg = 1;
         }
-        while (n > 0) {
-            if (n & 1)
-                r = r * b;
-            b = b * b;
-            n >>= 1;
+        while (1) {
+            long long k = n;
+            while (k > 0) {
+                if (k & 1)
+                    r = r * b;
+                b = b * b;
+                k >>= 1;
+            }
+            if (!neg || fabs(r) <= 1.7976931348623157e308)
+                break;
+            neg = 0;
+            r = 1;
+            b = 1 / x;
         }
-        return neg ? 1 / r : r;
+        if (neg)
+            r = 1 / r;
+        if (fabs(r) > 1.7976931348623157e308)
+            errno = ERANGE;
+        return r;
     }
     if (x < 0) {
         errno = EDOM;
@@ -264,7 +294,7 @@ double __sincos(double r, int q) {
 /* x - n * pi/2 with n the nearest integer; the quadrant n mod 4 goes to *q */
 double __reduce(double x, int *q) {
     double n = round(x * 0.6366197723675814);
-    double r = x - n * 1.5707963267341256 - n * 6.077100506506192e-11;
+    double r = x - n * 1.5707 - n * 9.6326e-5 - n * 7.9489e-10 - n * 6.6192e-15 - n * 3.1321691639751e-20;
     double m = fmod(n, 4);
     if (m < 0)
         m += 4;
@@ -348,12 +378,19 @@ double sinh(double x) {
     double e;
     if (x < 0.001 && x > -0.001)
         return x + x * x * x / 6;
+    if (x > 20 || x < -20) {
+        e = exp(fabs(x) - 0.6931471805599453);
+        return x < 0 ? -e : e;
+    }
     e = exp(x);
     return (e - 1 / e) / 2;
 }
 
 double cosh(double x) {
-    double e = exp(x);
+    double e;
+    if (x > 20 || x < -20)
+        return exp(fabs(x) - 0.6931471805599453);
+    e = exp(x);
     return (e + 1 / e) / 2;
 }
 
@@ -369,7 +406,24 @@ double tanh(double x) {
     return (e - 1) / (e + 1);
 }
 
-double hypot(double x, double y) { return sqrt(x * x + y * y); }
+double hypot(double x, double y) {
+    double a = fabs(x), b = fabs(y), s = 1;
+    if (a < b) {
+        s = a;
+        a = b;
+        b = s;
+        s = 1;
+    }
+    if (a > 1.7976931348623157e308)
+        return a;
+    if (a > 1e150)
+        s = 1e200;
+    else if (a < 1e-150)
+        s = 1e-200;
+    a = a / s;
+    b = b / s;
+    return sqrt(a * a + b * b) * s;
+}
 
 double cbrt(double x) {
     double a = fabs(x), g;

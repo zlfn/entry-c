@@ -387,14 +387,14 @@ DSL은 파이썬 문법의 일부를 그대로 쓰는 언어입니다. 모듈 �
 | `qsort` | 힙 정렬 |
 | `strtod` | 유효 숫자 19자리까지를 `unsigned long long`으로 모아 부동소수점으로 바꾼 뒤 10을 지수만큼 곱합니다. 엔트리의 계산은 10진으로 정확하게 한 뒤 반올림하므로, 유효 숫자가 15자리 이하면 결과가 가장 가까운 double입니다. 16진 부동소수점과 `inf`, `infinity`도 읽습니다 |
 | `printf`, `sprintf` | 공통 함수 `__vformat()`이 `__out()`으로 글자를 냅니다. `__out()`은 `__out_str`이 1이면 문자열에, 아니면 `putchar`로 씁니다 |
-| `scanf`, `sscanf` | 공통 함수 `__vscan()`이 `__in()`으로 글자를 읽습니다. 변환 `d i u o x X p c s [ ] f e g a n %`, 폭, `*`, 길이 수식어 `ll`, `j`(`long long`)를 처리하고, 숫자는 글자를 모은 뒤 `strtoull`, `strtod`로 바꿉니다 |
+| `scanf`, `sscanf` | 공통 함수 `__vscan()`이 `__in()`으로 글자를 읽습니다. 변환 `d i u o x X p c s [ ] f e g a n %`, 폭, `*`, 길이 수식어 `ll`, `j`(`long long`)를 처리하고, 숫자는 글자를 모은 뒤 `strtoull`, `strtod`로 바꿉니다. `0x`나 `1e+`처럼 숫자가 완성되지 않은 입력은 실패입니다 |
 | `sin`, `cos`, `exp`, `log`, `atan` 등 | 인자를 줄인 뒤(π/2, ln 2, 2의 거듭제곱) 급수로 계산합니다 |
 
 `%u`, `%o`, `%x`, `%X`, `%p`는 인자를 `int`로 읽어 `unsigned int`로 바꾸고, `%d`, `%i`는 `unsigned int`로 읽어 `int`로 바꿉니다. 그래서 부호가 다른 타입의 인자도 C 구현들처럼 2의 보수로 읽은 값이 나옵니다.
 
 `long long` 런타임 함수는 인자의 주소를 `unsigned *`로 바꿔 두 워드를 직접 다룹니다. 곱하기는 하위 워드끼리의 곱의 상위 워드를 16비트씩 나눠 구합니다. 나누기는 두 값이 모두 32비트면 `DIV`, 나누는 수가 16비트 이하면 16비트씩 나누는 짧은 나눗셈, 그 밖에는 한 비트씩 빼는 긴 나눗셈이며, 0으로 나누면 `int` 나눗셈으로 [트랩](isa.md#트랩)을 냅니다. `%lld` 같은 출력도 16비트씩 나누는 짧은 나눗셈으로 자리를 뽑습니다. `long long` → 부동소수점은 위쪽 53비트를 뽑아 최근접 짝수로 반올림한 뒤 2의 거듭제곱을 곱하고, 부동소수점 → `long long`은 `x < 2^53 × u`인 가장 작은 2의 거듭제곱 `u`로 `x`를 나눠 가수를 얻은 뒤 시프트합니다. 컴파일러의 상수 변환(`w_tod`, `w_fromd`)도 같은 방법입니다.
 
-`%f`, `%e`, `%g`는 `x × 10^정밀도`를 가장 가까운 정수로 반올림(0.5는 짝수로)한 뒤, 정수 값을 10으로 나누며 자리를 뽑습니다. `%e`의 지수는 1 ≤ 가수 < 10이 될 때까지 10으로 나누거나 곱해서 구합니다.
+`%f`, `%e`, `%g`는 먼저 `__digits()`로 값의 유효 숫자 17자리를 `__dg`에 뽑습니다. 지수 `e`는 `10^e ≤ x`인 가장 큰 `e`이고, `p = 10^(e-8)`일 때 `a = trunc(x / p)`가 앞 9자리, `(x - a × p) / 10^(e-16)`을 반올림한 값이 뒤 8자리입니다. 엔트리의 빼기는 10진으로 정확하므로 `x - a × p`에서 자리가 사라지지 않습니다. 그다음 `__dround()`가 필요한 자리 수에서 반올림(0.5는 짝수로)하고, `__femit()`이 자리를 바로 출력합니다. 그래서 값의 크기나 정밀도에 상관없이 버퍼가 필요 없습니다.
 
 ## 지원하는 C
 
@@ -405,12 +405,13 @@ DSL은 파이썬 문법의 일부를 그대로 쓰는 언어입니다. 모듈 �
 - 값은 메모리 한 칸에 수학적 값 그대로 들어가므로(`long long`은 두 칸) 바이트 단위의 객체 표현이 없습니다. `char`도 한 칸이며 `CHAR_BIT`는 32입니다. 공용체나 포인터 변환으로 다른 타입처럼 읽으면 비트 패턴이 아니라 저장된 값을 읽습니다. 타입별 표현은 [abi.md](abi.md#타입)에 있습니다.
 - `float`, `double`, `long double`은 모두 같은 표현이며, 계산은 IEEE 754가 아니라 [isa.md](isa.md#값)의 규칙(10진으로 정확히 계산한 뒤 반올림)을 따릅니다. 계산에 쓰인 NaN과 -0은 0이 됩니다.
 - 선택 기능인 가변 길이 배열, 복소수, 원자적 타입, 스레드는 없습니다(`__STDC_NO_VLA__`, `__STDC_NO_COMPLEX__`, `__STDC_NO_ATOMICS__`, `__STDC_NO_THREADS__`).
-- 호스트 라이브러리 헤더 중 `stdio.h`, `stdlib.h`, `string.h`, `ctype.h`, `math.h`, `assert.h`, `errno.h`, `uchar.h`만 있습니다. 이 헤더들이 표준과 다른 점은 다음과 같습니다.
+- 호스트 라이브러리 헤더 중 `stdio.h`, `stdlib.h`, `string.h`, `ctype.h`, `math.h`, `assert.h`, `errno.h`, `inttypes.h`, `uchar.h`만 있습니다. 이 헤더들이 표준과 다른 점은 다음과 같습니다.
 
 | 헤더 | 다른 점 |
 |---|---|
-| `stdio.h` | 파일이 없어 `fopen`은 언제나 `NULL`입니다. `stdin`은 출력 창에서 입력받는 줄이고, `stdout`과 `stderr`는 출력 창입니다. `tmpfile`, `tmpnam`, `freopen`, `setbuf`, `setvbuf`, `fgetpos`, `fseek`, `fsetpos`, `ftell`, `rewind`는 없습니다 |
+| `stdio.h` | 파일이 없어 `fopen`은 언제나 `NULL`입니다. `stdin`은 출력 창에서 입력받는 줄이고, `stdout`과 `stderr`는 출력 창입니다. `tmpfile`, `tmpnam`, `freopen`, `setbuf`, `setvbuf`, `fgetpos`, `fseek`, `fsetpos`, `ftell`, `rewind`와 `printf`의 `%a`, `%A`는 없습니다 |
 | `stdlib.h` | `getenv`는 언제나 `NULL`입니다. `aligned_alloc`, `quick_exit`, `at_quick_exit`, `system`, 멀티바이트 문자 함수(`mblen`, `mbtowc`, `wctomb`, `mbstowcs`, `wcstombs`)는 없습니다 |
 | `ctype.h` | ASCII만 분류합니다 |
 | `math.h` | `acosh`, `asinh`, `atanh`, `erf`, `erfc`, `lgamma`, `tgamma`, `ilogb`, `logb`, `scalbn`, `scalbln`, `lrint`, `llrint`, `remquo`, `nan`, `nextafter`, `nexttoward`, `fma`와 `isgreater` 같은 비교 매크로는 없습니다. `f`, `l`이 붙은 함수는 같은 `double` 함수입니다 |
+| `inttypes.h` | `wcstoimax`, `wcstoumax`는 없습니다 |
 | `uchar.h` | 변환 함수(`mbrtoc16` 등)는 없고 타입만 있습니다 |

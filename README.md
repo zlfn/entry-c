@@ -1,9 +1,11 @@
 # entry-c
 
+[엔트리에서 실행](https://playentry.org/project/6b1cdd0f132137881af333a3)
+
 엔트리 블록으로 C 컴파일러를 만드는 프로젝트입니다. 엔트리 작품 안에서 C 소스를 입력하면, 엔트리 블록으로 된 컴파일러가 소스를 Entry ISA 코드로 바꾸고 엔트리 VM이 그 코드를 실행합니다. 
 컴파일러는 ISO C11의 독립 실행 구현(freestanding implementation)과 표준 라이브러리 일부를 갖추고 있으며, 표준과 다른 점은 [compiler.md](compiler.md#지원하는-c)에 기술되어 있습니다.
 
-- **Entry ISA** ([isa.md](isa.md)): RISC 형식 ISA입니다. 레지스터 `rK`는 현재 프레임의 메모리 칸입니다.
+- **Entry ISA** ([isa.md](isa.md)): 엔트리에 맞게 설계된 RISC 형식 32비트 ISA입니다.
 - **Entry VM** ([vm.md](vm.md)): Entry ISA를 엔트리 블록으로 실행하는 VM입니다.
 - **컴파일러** ([compiler.md](compiler.md)): DSL로 작성한 단일 패스 C 컴파일러입니다.
 - **IDE** ([ide.md](ide.md)): 무대에 그리는 편집 창, 출력 창, 실행 버튼입니다.

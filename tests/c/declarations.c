@@ -111,5 +111,10 @@ again:
     case 3:
         printf("three\n");
     }
+    {
+        int *self = (int *)&self;
+        int size = sizeof size + sizeof *self;
+        printf("%d %d\n", self == (int *)&self, size == 2 * (int)sizeof(int));
+    }
     return 0;
 }

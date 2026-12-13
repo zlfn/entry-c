@@ -88,170 +88,115 @@ int __wdigits(unsigned long long v, unsigned int base, char *buf, int upper) {
     return n;
 }
 
-double __trunc(double x) {
-    return (double)(int)x;
-}
-
-/* Rounded to an integer value, ties to even. */
-double __round(double y) {
-    double t = __trunc(y), f = y - t;
-    if (f > 0.5 || (f == 0.5 && t - __trunc(t / 2) * 2 == 1))
-        t += 1;
-    return t;
-}
+/* Significant decimal digits of the value being printed; __dg[0] is the digit at 10^e. */
+char __dg[17];
 
 double __pow10(int p) {
     double r = 1;
-    while (p-- > 0)
+    while (p > 0) {
         r *= 10;
+        p--;
+    }
+    while (p < 0) {
+        r *= 0.1;
+        p++;
+    }
     return r;
 }
 
-/* Digits of the integer value x >= 0 into out, most significant first; returns their count. */
-int __idigits(double x, char *out) {
-    int n = 0, i;
-    char t;
-    do {
-        double q = __trunc(x / 10);
-        out[n++] = '0' + (int)(x - q * 10);
-        x = q;
-    } while (x >= 1 && n < 330);
-    for (i = 0; i < n / 2; i++) {
-        t = out[i];
-        out[i] = out[n - 1 - i];
-        out[n - 1 - i] = t;
+/* 17 significant digits of x >= 0 into __dg; returns e. */
+int __digits(double x) {
+    int e = 0, i;
+    double p = 1, lo;
+    unsigned a, b;
+    for (i = 0; i < 17; i++)
+        __dg[i] = 0;
+    if (x == 0)
+        return 0;
+    if (x < 1e-290) {
+        x *= 1e100;
+        e = -100;
     }
-    return n;
-}
-
-/* Exactly k digits of the integer value x >= 0, with leading zeros. */
-int __kdigits(double x, int k, char *out) {
-    int n = __idigits(x, out), i;
-    if (n < k) {
-        for (i = n - 1; i >= 0; i--)
-            out[i + k - n] = out[i];
-        for (i = 0; i < k - n; i++)
-            out[i] = '0';
-        n = k;
-    }
-    return n;
-}
-
-/* x = m * 10^e with 1 <= m < 10 (x > 0); returns e and leaves m in *mp. */
-int __split(double x, double *mp) {
-    int e = 0;
-    while (x >= 10) {
-        x = x / 10;
+    while (x >= p * 10) {
+        p *= 10;
         e++;
     }
-    while (x < 1) {
-        x = x * 10;
+    while (x < p) {
+        p *= 0.1;
         e--;
     }
-    *mp = x;
+    p *= 1e-8;
+    a = (unsigned)(x / p);
+    lo = x - a * p;
+    if (lo < 0) {
+        a--;
+        lo += p;
+    }
+    b = (unsigned)(lo / (p * 1e-8) + 0.5);
+    if (b > 99999999)
+        b = 99999999;
+    for (i = 16; i >= 9; i--) {
+        __dg[i] = b % 10;
+        b /= 10;
+    }
+    for (i = 8; i >= 0; i--) {
+        __dg[i] = a % 10;
+        a /= 10;
+    }
     return e;
 }
 
-int __fixed(double x, int p, int alt, char *out) {
-    double s = __pow10(p), y, ip;
-    int n;
-    y = __round(x * s);
-    ip = __trunc(y / s);
-    n = __idigits(ip, out);
-    if (p > 0 || alt)
-        out[n++] = '.';
-    if (p > 0)
-        n += __kdigits(y - ip * s, p, out + n);
-    return n;
+/* Rounds __dg to k significant digits (ties to even); returns 1 if a new leading digit appeared. */
+int __dround(int k) {
+    int i, up = 0;
+    if (k >= 17)
+        return 0;
+    if (k >= 0) {
+        up = __dg[k] > 5 || (__dg[k] == 5 && k > 0 && __dg[k - 1] % 2);
+        for (i = k + 1; i < 17; i++)
+            if (__dg[k] == 5 && __dg[i])
+                up = 1;
+    }
+    for (i = k < 0 ? 0 : k; i < 17; i++)
+        __dg[i] = 0;
+    if (up) {
+        for (i = k - 1; i >= 0 && __dg[i] == 9; i--)
+            __dg[i] = 0;
+        if (i < 0) {
+            __dg[0] = 1;
+            return 1;
+        }
+        __dg[i]++;
+    }
+    return 0;
 }
 
-int __expo(double x, int p, int alt, int upper, char *out) {
-    double s = __pow10(p), m = 0, y;
-    int e = 0, n, i;
-    if (x != 0)
-        e = __split(x, &m);
-    y = __round(m * s);
-    if (y >= s * 10) {
-        y = __trunc(y / 10);
-        e++;
-    }
-    n = __kdigits(y, p + 1, out);
-    if (p > 0 || alt) {
-        for (i = n; i > 1; i--)
-            out[i] = out[i - 1];
-        out[1] = '.';
-        n++;
-    }
-    out[n++] = upper ? 'E' : 'e';
-    out[n++] = e < 0 ? '-' : '+';
-    if (e < 0)
-        e = -e;
-    n += __kdigits(e, 2, out + n);
-    return n;
+int __fdig(int i) {
+    return '0' + (i >= 0 && i < 17 ? __dg[i] : 0);
 }
 
-/* Remove trailing zeros of the fraction (and a bare '.') before any exponent. */
-int __strip(char *out, int n) {
-    int epos = n, dot = -1, j, i;
-    for (i = 0; i < n; i++) {
-        if (out[i] == '.')
-            dot = i;
-        if (out[i] == 'e' || out[i] == 'E') {
-            epos = i;
-            break;
+/* Prints the digits in the style 'f' or 'e' with p fraction digits. */
+void __femit(int style, int e, int p, int dot, int upper) {
+    int i, ex = e < 0 ? -e : e;
+    if (style == 'f') {
+        for (i = e > 0 ? e : 0; i >= -p; i--) {
+            __out(__fdig(e - i));
+            if (i == 0 && dot)
+                __out('.');
         }
+        return;
     }
-    if (dot < 0)
-        return n;
-    j = epos;
-    while (j > dot + 1 && out[j - 1] == '0')
-        j--;
-    if (j == dot + 1)
-        j = dot;
-    for (i = epos; i < n; i++)
-        out[j + i - epos] = out[i];
-    return j + n - epos;
-}
-
-/* x >= 0 in the style of %f, %e or %g (conv in either case); returns the length. */
-int __ftoa(double x, int conv, int prec, int alt, char *out) {
-    int upper = conv == 'F' || conv == 'E' || conv == 'G';
-    int style = conv | 32, strip = 0, e = 0, n;
-    double m = 0, s, y;
-    if (x > 1.7976931348623157e308) {
-        const char *inf = upper ? "INF" : "inf";
-        for (n = 0; n < 3; n++)
-            out[n] = inf[n];
-        return 3;
+    for (i = 0; i <= p; i++) {
+        __out(__fdig(i));
+        if (i == 0 && dot)
+            __out('.');
     }
-    if (prec < 0)
-        prec = 6;
-    if (style == 'g') {
-        if (prec == 0)
-            prec = 1;
-        if (x != 0) {
-            e = __split(x, &m);
-            s = __pow10(prec - 1);
-            y = __round(m * s);
-            if (y >= s * 10)
-                e++;
-        }
-        if (e < -4 || e >= prec) {
-            style = 'e';
-            prec = prec - 1;
-        } else {
-            style = 'f';
-            prec = prec - 1 - e;
-        }
-        strip = !alt;
-    }
-    if (style == 'f')
-        n = __fixed(x, prec, alt, out);
-    else
-        n = __expo(x, prec, alt, upper, out);
-    if (strip)
-        n = __strip(out, n);
-    return n;
+    __out(upper ? 'E' : 'e');
+    __out(e < 0 ? '-' : '+');
+    if (ex >= 100)
+        __out('0' + ex / 100);
+    __out('0' + ex / 10 % 10);
+    __out('0' + ex % 10);
 }
 
 int __vformat(const char *format, va_list ap) {
@@ -338,7 +283,7 @@ int __vformat(const char *format, va_list ap) {
             if (!s)
                 s = "(null)";
             len = 0;
-            while (s[len] && (prec < 0 || len < prec))
+            while ((prec < 0 || len < prec) && s[len])
                 len++;
             if (!left)
                 count += __pad(' ', width - len);
@@ -351,8 +296,7 @@ int __vformat(const char *format, va_list ap) {
         }
         if (c == 'f' || c == 'F' || c == 'e' || c == 'E' || c == 'g' || c == 'G') {
             double x = va_arg(ap, double);
-            char fb[360];
-            int finite;
+            int upper = c < 'a', style = c | 32, e, dot, finite = 1;
             if (x < 0) {
                 prefix = "-";
                 x = -x;
@@ -360,8 +304,41 @@ int __vformat(const char *format, va_list ap) {
                 prefix = "+";
             else if (space)
                 prefix = " ";
-            n = __ftoa(x, c, prec, alt, fb);
-            finite = fb[0] != 'i' && fb[0] != 'I';
+            if (prec < 0)
+                prec = 6;
+            if (x > 1.7976931348623157e308) {
+                finite = 0;
+                n = 3;
+            } else {
+                e = __digits(x);
+                if (style == 'g') {
+                    if (prec == 0)
+                        prec = 1;
+                    e += __dround(prec);
+                    if (e < -4 || e >= prec) {
+                        style = 'e';
+                        prec--;
+                    } else {
+                        style = 'f';
+                        prec = prec - 1 - e;
+                    }
+                    if (!alt) {
+                        for (v = 16; v >= 0 && __dg[v] == 0; v--)
+                            ;
+                        if (style == 'f')
+                            v -= e;
+                        if (prec > v)
+                            prec = v > 0 ? v : 0;
+                    }
+                } else {
+                    e += __dround(style == 'f' ? e + 1 + prec : prec + 1);
+                }
+                dot = prec > 0 || alt;
+                if (style == 'f')
+                    n = (e > 0 ? e + 1 : 1) + dot + prec;
+                else
+                    n = 5 + dot + prec + (e >= 100 || e <= -100);
+            }
             plen = 0;
             while (prefix[plen])
                 plen++;
@@ -372,15 +349,23 @@ int __vformat(const char *format, va_list ap) {
                 __out(*prefix++);
             if (zero && !left && finite)
                 count += __pad('0', width - len);
-            for (v = 0; v < n; v++)
-                __out(fb[v]);
+            if (finite)
+                __femit(style, e, prec, dot, upper);
+            else {
+                __out(upper ? 'I' : 'i');
+                __out(upper ? 'N' : 'n');
+                __out(upper ? 'F' : 'f');
+            }
             count += len;
             if (left)
                 count += __pad(' ', width - len);
             continue;
         }
         if (c == 'n') {
-            *va_arg(ap, int *) = count;
+            if (wide)
+                *va_arg(ap, long long *) = count;
+            else
+                *va_arg(ap, int *) = count;
             continue;
         }
         if (c == 'd' || c == 'i') {
@@ -422,7 +407,9 @@ int __vformat(const char *format, va_list ap) {
             else if (alt && v != 0 && c == 'X')
                 prefix = "0X";
             else if (alt && v != 0 && c == 'o' && prec <= n)
-                prec = n + 1;
+                prefix = "0";
+            else if (alt && c == 'o' && prec == 0)
+                prec = 1;
         } else {
             __out('%');
             __out(c);
@@ -535,7 +522,7 @@ size_t fwrite(const void *ptr, size_t size, size_t n, FILE *stream) {
     size_t i, total = size * n;
     for (i = 0; i < total; i++)
         putchar(p[i]);
-    return n;
+    return size ? n : 0;
 }
 
 int fflush(FILE *stream) {
@@ -590,7 +577,7 @@ char *fgets(char *s, int n, FILE *stream) {
         if (c == '\n')
             break;
     }
-    if (i == 0)
+    if (i == 0 && n > 1)
         return NULL;
     s[i] = 0;
     return s;
@@ -750,7 +737,11 @@ int __vscan(const char *f, va_list ap) {
         }
         conv = *f++;
         if (conv == 'n') {
-            if (!skip)
+            if (skip)
+                ;
+            else if (size == 2)
+                *va_arg(ap, long long *) = __in_count;
+            else
                 *va_arg(ap, int *) = __in_count;
             continue;
         }
@@ -759,8 +750,10 @@ int __vscan(const char *f, va_list ap) {
             if (c == EOF)
                 return count == 0 ? EOF : count;
         }
-        if (width <= 0 || width > 399)
-            width = conv == 'c' ? 1 : 399;
+        if (width <= 0)
+            width = conv == 'c' ? 1 : 2147483647;
+        if (width > 399 && conv != 's' && conv != '[')
+            width = 399;
         n = 0;
         if (conv == 'c') {
             char *out = skip ? NULL : va_arg(ap, char *);
@@ -772,7 +765,7 @@ int __vscan(const char *f, va_list ap) {
                     out[n] = c;
                 n++;
             }
-            if (n == 0)
+            if (n < width)
                 return count == 0 ? EOF : count;
             if (!skip)
                 count++;
@@ -813,6 +806,7 @@ int __vscan(const char *f, va_list ap) {
             int base = conv == 'o' ? 8 : (conv == 'x' || conv == 'X' || conv == 'p') ? 16 : (conv == 'i' ? 0 : 10);
             char *end;
             long long v;
+            int hex = 0;
             c = __in();
             if ((c == '-' || c == '+') && n < width) {
                 buf[n++] = c;
@@ -825,6 +819,7 @@ int __vscan(const char *f, va_list ap) {
                     buf[n++] = c;
                     c = __in();
                     base = 16;
+                    hex = n;
                 } else if (base == 0) {
                     base = 8;
                 }
@@ -839,7 +834,7 @@ int __vscan(const char *f, va_list ap) {
             __in_back(c);
             buf[n] = 0;
             v = (long long)strtoull(buf, &end, base);
-            if (end == buf)
+            if (end == buf || hex == n)
                 return count;
             if (!skip) {
                 if (size == 2)
@@ -854,36 +849,60 @@ int __vscan(const char *f, va_list ap) {
             || conv == 'A') {
             char *end;
             double v;
-            int digits = 0;
+            int digits = 0, hex = 0, k = 0;
             c = __in();
             if ((c == '-' || c == '+') && n < width) {
                 buf[n++] = c;
                 c = __in();
             }
-            while (n < width && isdigit(c)) {
-                buf[n++] = c;
-                digits++;
-                c = __in();
-            }
-            if (n < width && c == '.') {
-                buf[n++] = c;
-                c = __in();
-                while (n < width && isdigit(c)) {
+            if ((c | 32) == 'i') {
+                while (k < 8 && n < width && (c | 32) == "infinity"[k]) {
+                    buf[n++] = c;
+                    c = __in();
+                    k++;
+                }
+                if (k != 3 && k != 8)
+                    return count;
+                digits = 1;
+            } else {
+                if (c == '0' && n < width) {
+                    buf[n++] = c;
+                    digits++;
+                    c = __in();
+                    if ((c | 32) == 'x' && n < width) {
+                        buf[n++] = c;
+                        c = __in();
+                        hex = 1;
+                        digits = 0;
+                    }
+                }
+                while (n < width && (hex ? isxdigit(c) : isdigit(c))) {
                     buf[n++] = c;
                     digits++;
                     c = __in();
                 }
-            }
-            if (digits > 0 && n < width && (c == 'e' || c == 'E')) {
-                buf[n++] = c;
-                c = __in();
-                if ((c == '-' || c == '+') && n < width) {
+                if (n < width && c == '.') {
                     buf[n++] = c;
                     c = __in();
+                    while (n < width && (hex ? isxdigit(c) : isdigit(c))) {
+                        buf[n++] = c;
+                        digits++;
+                        c = __in();
+                    }
                 }
-                while (n < width && isdigit(c)) {
+                if (digits > 0 && n < width && (c | 32) == (hex ? 'p' : 'e')) {
                     buf[n++] = c;
                     c = __in();
+                    if ((c == '-' || c == '+') && n < width) {
+                        buf[n++] = c;
+                        c = __in();
+                    }
+                    if (!isdigit(c) || n >= width)
+                        return count;
+                    while (n < width && isdigit(c)) {
+                        buf[n++] = c;
+                        c = __in();
+                    }
                 }
             }
             __in_back(c);

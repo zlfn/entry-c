@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
+#include <inttypes.h>
 
 int errno;
 
@@ -149,6 +150,18 @@ lldiv_t lldiv(long long a, long long b) {
     return r;
 }
 
+intmax_t imaxabs(intmax_t x) { return x < 0 ? -x : x; }
+
+imaxdiv_t imaxdiv(intmax_t a, intmax_t b) {
+    imaxdiv_t r;
+    r.quot = a / b;
+    r.rem = a % b;
+    return r;
+}
+
+intmax_t strtoimax(const char *s, char **end, int base) { return strtoll(s, end, base); }
+uintmax_t strtoumax(const char *s, char **end, int base) { return strtoull(s, end, base); }
+
 /* Digits of an integer in base (0: by prefix); *neg gets the sign, *over 1 on overflow of unsigned long long. */
 unsigned long long __strtoint(const char *s, char **end, int base, int *neg, int *over) {
     const char *p = s, *start;
@@ -243,6 +256,10 @@ long long atoll(const char *s) { return strtoll(s, NULL, 10); }
 /* m * 10^e */
 double __scale10(double m, int e) {
     double p = 1;
+    if (e < -300) {
+        m = __scale10(m, -300);
+        e += 300;
+    }
     if (e > 0) {
         if (e > 400)
             e = 400;
@@ -318,7 +335,7 @@ double strtod(const char *s, char **end) {
             be--;
         }
         while (be < 0 && h != 0) {
-            h = h / 2;
+            h = h * 0.5;
             be++;
         }
         if (end)
@@ -369,7 +386,7 @@ double strtod(const char *s, char **end) {
     if (end)
         *end = (char *)p;
     v = __scale10((double)m, e);
-    if (v > 1.7976931348623157e308)
+    if (v > 1.7976931348623157e308 || (m && v < 2.2250738585072014e-308))
         errno = ERANGE;
     return neg ? -v : v;
 }
